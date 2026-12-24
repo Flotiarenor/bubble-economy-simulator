@@ -120,9 +120,22 @@
     return asset ? asset.group : null;
   };
 
-  O.getPeriods = function () {
-    return SRC.getPeriods();
+  O.getPeriods = function (state) {
+    return SRC.getPeriods(state);
   };
+
+  O.getTabs = function (state) {
+    return SRC.getTabs ? SRC.getTabs(state) : ASSET_TABS.slice();
+  };
+
+  O.defaultAsset = function (state, tab) {
+    if (SRC.getDefaultAsset) return SRC.getDefaultAsset(state, tab);
+    return tab === 'land' ? 'land-index' : 'index';
+  };
+
+  function defaultPeriod(state) {
+    return SRC.getDefaultPeriod ? SRC.getDefaultPeriod(state) : DEFAULT_PERIOD;
+  }
 
   O.getSeries = function (state, assetKey, periodId) {
     return SRC.getSeries(state, assetKey, periodId);
@@ -140,11 +153,13 @@
   // UI state: presentation-only, never written into game state or save files.
   // ---------------------------------------------------------------------------
 
-  O.defaultUi = function () {
+  O.defaultUi = function (state) {
+    var tabs = O.getTabs(state);
+    var tab = tabs.length ? tabs[0].id : 'stocks';
     return {
-      selectedAsset: 'index',
-      selectorTab: 'stocks',
-      period: DEFAULT_PERIOD,
+      selectedAsset: O.defaultAsset(state, tab),
+      selectorTab: tab,
+      period: defaultPeriod(state),
       query: '',
       sortKey: 'name',
       sortDir: 'asc',
@@ -152,20 +167,27 @@
     };
   };
 
-  function normalizePeriod(period) {
-    var periods = SRC.getPeriods();
+  function normalizePeriod(period, state) {
+    var periods = SRC.getPeriods(state);
     for (var i = 0; i < periods.length; i++) {
       if (periods[i].id === period) return period;
     }
-    return DEFAULT_PERIOD;
+    return defaultPeriod(state);
   }
 
   O.normalizeUi = function (ui, state) {
     ui = ui || {};
+    var tabs = O.getTabs(state);
+    var tab = ui.selectorTab;
+    var tabValid = false;
+    for (var t = 0; t < tabs.length; t++) {
+      if (tabs[t].id === tab) tabValid = true;
+    }
+    if (!tabValid) tab = tabs.length ? tabs[0].id : 'stocks';
     var out = {
       selectedAsset: ui.selectedAsset,
-      selectorTab: ui.selectorTab === 'land' ? 'land' : 'stocks',
-      period: normalizePeriod(ui.period),
+      selectorTab: tab,
+      period: normalizePeriod(ui.period, state),
       query: typeof ui.query === 'string' ? ui.query.slice(0, 80) : '',
       sortKey: 'name',
       sortDir: ui.sortDir === 'desc' ? 'desc' : 'asc',
@@ -175,9 +197,9 @@
       if (SORT_COLUMNS[i].key === ui.sortKey) out.sortKey = ui.sortKey;
     }
     if (!O.hasAsset(state, out.selectedAsset)) {
-      out.selectedAsset = out.selectorTab === 'land' ? 'land-index' : 'index';
+      out.selectedAsset = O.defaultAsset(state, out.selectorTab);
     }
-    out.selectorTab = O.groupOf(state, out.selectedAsset) || 'stocks';
+    out.selectorTab = O.groupOf(state, out.selectedAsset) || out.selectorTab;
     return out;
   };
 
@@ -383,6 +405,7 @@
   function buildAssetHeader(state, asset) {
     var summary = SRC.getAssetSummary(state, asset.key);
     var month = summary.month;
+    var engineV2 = summary.engineV2 === true;
     var changeText = month.changeBp == null
       ? '—'
       : signedNumber(month.change) + ' (' + signedBpPercent(month.changeBp, 2) + ')';
@@ -391,6 +414,7 @@
       value: summary.current,
       unit: summary.unit,
       monthLabel: month.label,
+      engineV2: engineV2,
       monthChange: {
         amount: month.change,
         bp: month.changeBp,
@@ -398,11 +422,11 @@
         text: changeText
       },
       stats: [
-        { key: 'change', label: '本月涨跌', valueText: changeText, tone: bpTone(month.changeBp), title: '本月开收盘口径' },
-        { key: 'high', label: '本月最高', valueText: month.high == null ? '—' : numberWithCommas(month.high), tone: 'neutral' },
-        { key: 'low', label: '本月最低', valueText: month.low == null ? '—' : numberWithCommas(month.low), tone: 'neutral' },
-        { key: 'volume', label: '本月成交量', valueText: compactNumber(month.volume), title: numberWithCommas(month.volume), tone: 'neutral' },
-        { key: 'turnover', label: '本月成交额', valueText: compactNumber(month.turnover), title: numberWithCommas(month.turnover), tone: 'neutral' }
+        { key: 'change', label: '本月涨跌', valueText: changeText, tone: bpTone(month.changeBp), title: engineV2 ? '上月末实际收盘为本月开盘（首月为参考起点）；当前月收盘为最新成交价' : '本月开收盘口径' },
+        { key: 'high', label: engineV2 ? '开收区间高' : '本月最高', valueText: month.high == null ? '—' : numberWithCommas(month.high), tone: 'neutral', title: engineV2 ? 'max(开盘, 收盘)，不是真实盘中最高' : '' },
+        { key: 'low', label: engineV2 ? '开收区间低' : '本月最低', valueText: month.low == null ? '—' : numberWithCommas(month.low), tone: 'neutral', title: engineV2 ? 'min(开盘, 收盘)，不是真实盘中最低' : '' },
+        { key: 'volume', label: '本月成交量', valueText: compactNumber(month.volume), title: month.volume == null ? '新引擎 Phase 1 未提供全市场成交量' : numberWithCommas(month.volume), tone: 'neutral' },
+        { key: 'turnover', label: '本月成交额', valueText: compactNumber(month.turnover), title: month.turnover == null ? '新引擎 Phase 1 未提供全市场成交额' : numberWithCommas(month.turnover), tone: 'neutral' }
       ]
     };
   }
@@ -413,7 +437,7 @@
     var indicators = SRC.getIndicators(state, asset.key, ui.period);
     var stats = SRC.getStats(state, asset.key, ui.period);
     var records = buildChartRecords(raw, indicators, stats);
-    var periods = SRC.getPeriods();
+    var periods = SRC.getPeriods(state);
     var activePeriod = null;
     var periodButtons = periods.map(function (p) {
       var active = p.id === ui.period;
@@ -439,13 +463,17 @@
       emptyTitle: empty ? '暂无行情数据' : '',
       emptyText: empty ? '当前周期没有可展示的行情，请切换周期或资产。' : '',
       count: records.length,
-      visibleCount: VISIBLE_BARS[ui.period] || 0,
+      visibleCount: SRC.getVisibleBars ? SRC.getVisibleBars(ui.period, state) : (VISIBLE_BARS[ui.period] || 0),
       projected: raw.projected === true,
       includesPrologue: raw.includesPrologue === true,
       settledMonths: raw.settledMonths,
-      sourceNote: '模拟行情 · 固定预热月 + 月线锚点投影',
+      sourceNote: raw.sourceNote || '模拟行情 · 固定预热月 + 月线锚点投影',
+      badgeLabel: raw.badgeLabel || '模拟行情',
+      engineV2: raw.engineV2 === true,
       signature: [
-        asset.key, ui.period, state.t, records.length,
+        asset.key, ui.period,
+        typeof state.revision === 'number' ? state.revision : state.t,
+        records.length,
         latest ? (latest.close != null ? latest.close : latest.price) : ''
       ].join('|')
     };
@@ -494,6 +522,9 @@
   function buildNews(state, ui) {
     var sorted = SRC.getNews(state).slice().sort(function (a, b) {
       if (b.at !== a.at) return b.at - a.at;
+      var ao = typeof a.order === 'number' ? a.order : 0;
+      var bo = typeof b.order === 'number' ? b.order : 0;
+      if (bo !== ao) return bo - ao;
       return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
     });
     var items = sorted.map(function (item) {
@@ -522,10 +553,12 @@
   }
 
   O.buildModel = function (state, ui) {
-    if (!state || !state.metrics || !state.env) throw new Error('overview: invalid state');
+    var engineV2State = !!(SRC.isV2State && SRC.isV2State(state));
+    if (!state || (!engineV2State && (!state.metrics || !state.env))) throw new Error('overview: invalid state');
     var normalized = O.normalizeUi(ui, state);
     var asset = SRC.getAsset(state, normalized.selectedAsset);
     var selector = buildSelectorItems(state, normalized);
+    var tabs = O.getTabs(state);
     return {
       header: SRC.getHeader(state),
       account: SRC.getAccount(state),
@@ -533,7 +566,7 @@
       economy: buildEconomy(state),
       assetHeader: buildAssetHeader(state, asset),
       selector: {
-        tabs: ASSET_TABS.map(function (tab) {
+        tabs: tabs.map(function (tab) {
           return { id: tab.id, label: tab.label, active: tab.id === normalized.selectorTab };
         }),
         activeTab: normalized.selectorTab,

@@ -72,17 +72,20 @@
 
   // Compact terminal header used by the overview and the simple route shells.
   function renderTopbar(state, active, interactive) {
-    var round = roundOf(state);
-    var status = statusOf(state);
+    var header = G.overviewSource.getHeader(state);
+    var round = header.round;
+    var status = header.status;
+    var engineV2 = header.engineV2 === true;
     var nav = '';
     if (interactive !== false) {
       var items = '';
-      for (var i = 0; i < VIEWS.length; i++) {
-        var on = VIEWS[i].id === active;
+      var navViews = engineV2 ? [{ id: 'overview', label: '总览' }] : VIEWS;
+      for (var i = 0; i < navViews.length; i++) {
+        var on = navViews[i].id === active;
         items += '<button type="button" class="view-tab' + (on ? ' is-active' : '')
-          + '" data-tab="' + VIEWS[i].id + '"'
+          + '" data-tab="' + navViews[i].id + '"'
           + (on ? ' aria-current="page"' : '') + '>'
-          + esc(VIEWS[i].label) + '</button>';
+          + esc(navViews[i].label) + '</button>';
       }
       nav = '<nav class="terminal-nav" aria-label="主导航">' + items + '</nav>';
     }
@@ -98,11 +101,15 @@
       + '</div>'
       + nav
       + '<div class="terminal-round">'
-      + '<span class="round-index">第 <strong>' + round + '</strong><i>/ ' + B.TURNS_MAX + '</i></span>'
+      + '<span class="round-index">第 <strong>' + round + '</strong><i>/ ' + header.turns + '</i></span>'
       + '<span class="round-sep" aria-hidden="true"></span>'
-      + '<span class="round-month">' + esc(S.roundLabel(round)) + '</span>'
-      + '<span class="round-act">' + esc(B.act(round).name) + '</span>'
+      + '<span class="round-month">' + esc(header.monthLabel) + '</span>'
+      + '<span class="round-act">' + esc(header.actName) + '</span>'
       + '<span class="terminal-status is-' + status.key + '"><i aria-hidden="true"></i>' + esc(status.label) + '</span>'
+      + (engineV2
+        ? '<span class="engine-v2-badge" data-engine-v2-badge title="新引擎 Phase 1 · 48 个月合成固定参考路径，不是真实历史行情">'
+          + esc(header.datasetLabel || '固定参考路径（模拟）· 新引擎') + '</span>'
+        : '')
       + '</div>'
       + '</header>';
   }
@@ -559,6 +566,34 @@
     var headSubtitle = (asset.sector ? asset.sector + ' · ' : '') + (asset.category || '');
     var codeLabel = asset.code + (asset.ticker && asset.ticker !== asset.code ? ' · ' + asset.ticker : '');
 
+    var settlementFlow = '';
+    if (settlement.flow && settlement.flow.length) {
+      for (i = 0; i < settlement.flow.length; i++) {
+        var flowItem = settlement.flow[i];
+        var flowClass = flowItem.tone && flowItem.tone !== 'neutral' ? ' class="is-' + esc(flowItem.tone) + '"' : '';
+        settlementFlow += '<div><dt>' + esc(flowItem.label) + '</dt><dd' + flowClass + '>'
+          + esc(flowItem.sign || '') + esc(O.formatNumber(flowItem.value)) + '</dd></div>';
+      }
+      var totalClass = settlement.totalTone && settlement.totalTone !== 'neutral'
+        ? ' class="is-' + esc(settlement.totalTone) + '"' : '';
+      settlementFlow += '<div class="settle-total"><dt>' + esc(settlement.totalLabel || '合计') + '</dt><dd' + totalClass + '>'
+        + esc(O.formatNumber(settlement.totalValue)) + '<small>' + esc(settlement.totalUnit || '万元') + '</small></dd></div>';
+    } else {
+      settlementFlow = '<div><dt>租金收入</dt><dd class="is-up">+' + esc(O.formatNumber(settlement.rent)) + '</dd></div>'
+        + '<div><dt>股息收入</dt><dd class="is-up">+' + esc(O.formatNumber(settlement.dividend)) + '</dd></div>'
+        + '<div><dt>应付利息</dt><dd' + (settlement.interestDue > 0 ? ' class="is-down">-' : '>')
+        + esc(O.formatNumber(settlement.interestDue)) + '</dd></div>'
+        + '<div><dt>到期短债</dt><dd>' + esc(O.formatNumber(settlement.shortDebtDue)) + '</dd></div>'
+        + '<div class="settle-total"><dt>经营后现金</dt><dd class="' + (settlement.cashShort ? 'is-down' : '') + '">'
+        + esc(O.formatNumber(settlement.operatingCash)) + '<small>万元</small></dd></div>';
+    }
+    var creditLine = account.engineV2 === true
+      ? '<div class="settle-credit"><span>抵押折扣 <strong>' + pct(account.discountBp) + '</strong>'
+        + '<em>LTV 上限 ' + pct(account.ltvBp) + '</em></span>'
+        + '<span>可借额度 <strong>' + esc(O.formatNumber(account.availableBorrow)) + '</strong> 万</span></div>'
+      : '<div class="settle-credit"><span>LTV <strong>' + pct(account.ltvBp) + '</strong>'
+        + '<em>上限 ' + pct(account.ltvLimitBp) + '</em></span>'
+        + '<span>可借额度 <strong>' + esc(O.formatNumber(account.availableBorrow)) + '</strong> 万</span></div>';
     var settlementHtml = '<section class="terminal-panel settlement-panel" aria-labelledby="overview-settlement-title">'
       + '<div class="panel-heading"><div><span class="panel-kicker">SETTLEMENT</span>'
       + '<h2 id="overview-settlement-title">本月结算</h2></div>'
@@ -567,18 +602,8 @@
       + '<strong class="' + (account.equity <= 0 ? 'is-down' : '') + '">' + esc(O.formatNumber(account.equity)) + '</strong></div>'
       + '<div class="settle-hero-side"><span>现金 <strong>' + esc(O.formatNumber(account.cash)) + '</strong></span>'
       + '<span>总债务 <strong>' + esc(O.formatNumber(account.debt)) + '</strong></span></div></div>'
-      + '<dl class="settle-flow">'
-      + '<div><dt>租金收入</dt><dd class="is-up">+' + esc(O.formatNumber(settlement.rent)) + '</dd></div>'
-      + '<div><dt>股息收入</dt><dd class="is-up">+' + esc(O.formatNumber(settlement.dividend)) + '</dd></div>'
-      + '<div><dt>应付利息</dt><dd' + (settlement.interestDue > 0 ? ' class="is-down">-' : '>')
-      + esc(O.formatNumber(settlement.interestDue)) + '</dd></div>'
-      + '<div><dt>到期短债</dt><dd>' + esc(O.formatNumber(settlement.shortDebtDue)) + '</dd></div>'
-      + '<div class="settle-total"><dt>经营后现金</dt><dd class="' + (settlement.cashShort ? 'is-down' : '') + '">'
-      + esc(O.formatNumber(settlement.operatingCash)) + '<small>万元</small></dd></div>'
-      + '</dl>'
-      + '<div class="settle-credit"><span>LTV <strong>' + pct(account.ltvBp) + '</strong>'
-      + '<em>上限 ' + pct(account.ltvLimitBp) + '</em></span>'
-      + '<span>可借额度 <strong>' + esc(O.formatNumber(account.availableBorrow)) + '</strong> 万</span></div>'
+      + '<dl class="settle-flow">' + settlementFlow + '</dl>'
+      + creditLine
       + '<p class="settle-note">' + esc(settlement.note) + '</p>' + cashShortNote
       + settleButton + '</section>';
 
@@ -601,7 +626,7 @@
       + '<span class="quote-caption">' + esc(assetHeader.monthLabel) + '涨跌</span></div></div></header>'
       + '<div class="asset-stat-strip" aria-label="本月行情统计">' + assetStats + '</div>'
       + '<div class="chart-toolbar"><div class="period-tabs" role="group" aria-label="时间周期">' + periodButtons + '</div>'
-      + '<span class="sim-badge" title="固定预热月与月度锚点的展示投影，不参与成交、估值、追保或存档"><i aria-hidden="true"></i>模拟行情</span></div>'
+      + '<span class="sim-badge" title="' + esc(chart.engineV2 ? chart.sourceNote : '固定预热月与月度锚点的展示投影，不参与成交、估值、追保或存档') + '"><i aria-hidden="true"></i>' + esc(chart.badgeLabel || '模拟行情') + '</span></div>'
       + '<div class="chart-legend" data-chart-legend aria-label="行情读数">' + legendHtml + '</div>'
       + '<div class="chart-stage' + (chart.empty ? ' is-empty' : '') + '">'
       + '<div id="overview-chart-slot" class="chart-slot"></div>'
@@ -612,8 +637,10 @@
       + '<div class="axis-tag axis-price-tag chart-price-tag is-flat" data-axis-price data-chart-price-label hidden></div>'
       + '<div class="axis-tag chart-volume-tag is-flat" data-chart-volume-label hidden></div>'
       + chartEmpty + '</div>'
-      + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(asset.name) + ' · ' + esc(chart.periodLabel) + ' · 月线锚定</span>'
-      + '<span>' + esc(chart.count + ' 根行情') + '</span></footer></section>';
+      + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(asset.name) + ' · ' + esc(chart.periodLabel) + ' · ' + (chart.engineV2 ? '引擎结算价月线' : '月线锚定') + '</span>'
+      + '<span>' + esc(chart.count + ' 根行情') + '</span></footer>'
+      + (chart.engineV2 ? '<p class="engine-source-note" data-engine-source-note>' + esc(chart.sourceNote) + '</p>' : '')
+      + '</section>';
 
     var selectorHtml = '<section class="terminal-panel selector-panel" aria-labelledby="overview-selector-title">'
       + '<div class="selector-top"><div class="panel-heading"><div><span class="panel-kicker">MARKETS</span>'
@@ -712,7 +739,50 @@
       + '</section>';
   }
 
+  function isEngineV2State(state) {
+    return !!(G.overviewSource && typeof G.overviewSource.isV2State === 'function'
+      && G.overviewSource.isV2State(state));
+  }
+
+  // Phase 1 of the main-UI integration only exposes the overview (monthly
+  // advance). Other routes must not keep rendering the legacy ledger.
+  function renderEngineV2RouteNotice(state, active, notice) {
+    return '<div class="terminal-page">' + renderTopbar(state, active, true)
+      + '<div class="page-content legacy-page">' + renderNotice(notice)
+      + '<section class="route-card engine-v2-route-card" data-engine-v2-route="' + esc(active)
+      + '" aria-labelledby="engine-v2-route-title">'
+      + '<span class="panel-kicker">ENGINE V2 · PHASE 1</span>'
+      + '<h1 id="engine-v2-route-title">该页将在下一阶段接入新引擎</h1>'
+      + '<p class="route-lead">当前新引擎预览只有总览与月度结算。股票详情、独立贷款页、地产、多资产和交易表单尚未迁移；这里不会显示旧引擎账本。</p>'
+      + '<div class="route-actions"><button type="button" class="primary" data-tab="overview">返回总览</button></div>'
+      + '</section></div></div>';
+  }
+
+  function renderEngineV2Ended(state, notice) {
+    var header = G.overviewSource.getHeader(state);
+    var account = G.overviewSource.getAccount(state);
+    var reason = header.endReasonLabel || header.endReason || '';
+    return '<div class="terminal-page">' + renderTopbar(state, 'overview', false)
+      + '<div class="page-content legacy-page">' + renderNotice(notice)
+      + '<section class="panel verdict engine-v2-verdict" role="status" data-engine-v2-ended>'
+      + '<span class="panel-kicker">ENGINE V2 · PHASE 1</span>'
+      + '<h2>本局结束</h2>'
+      + '<p>' + esc(header.endReason) + ' · ' + esc(reason) + '。本局结果由新引擎 Phase 1 月度结算产生。</p>'
+      + '<p class="settle-note">净资产 ' + esc(O.formatNumber(account.equity)) + ' 万元 · 现金 '
+      + esc(O.formatNumber(account.cash)) + ' 万元 · 池债务 ' + esc(O.formatNumber(account.debt))
+      + ' 万元 · 累计强平 ' + esc(O.formatNumber(account.forcedSaleCount)) + ' 次</p>'
+      + '<div class="settle-row"><button type="button" class="primary" data-action="restart">重新开始</button></div>'
+      + '</section></div></div>';
+  }
+
   R.app = function (state, notice, view, ui) {
+    if (isEngineV2State(state)) {
+      var activeV2 = normalizeView(view);
+      if (state.ended) return renderEngineV2Ended(state, notice);
+      if (activeV2 !== 'overview') return renderEngineV2RouteNotice(state, activeV2, notice);
+      return renderTerminalOverview(state, notice, ui);
+    }
+
     if (!state || !state.metrics || !state.env) {
       return '<section class="panel"><p class="notice">游戏状态无效。</p></section>';
     }

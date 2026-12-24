@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>泡沫纪元 · 日本泡沫经济模拟器</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f0b90b'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23191407' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/overview.css">
 </head>
@@ -16,6 +17,10 @@
   <!-- 主页面暂由已验收的 v2 终端原型提供显示层；新引擎控制台在 phase1.html。 -->
   <script src="lib/lightweight-charts.standalone.production.js"></script>
   <script src="lib/panzoom.min.js"></script>
+  <!-- 新引擎浏览器运行时（src/bridge/browser.ts -> public/engine-v2/runtime.js）+ 总览 v2 provider。默认 legacy；?engine=v2 启用预览。 -->
+  <script src="engine-v2/runtime.js"></script>
+  <script src="js/engineV2Mode.js"></script>
+  <script src="js/overviewV2Source.js"></script>
   <script src="js/balance.js"></script>
   <script src="js/assets.js"></script>
   <script src="js/state.js"></script>

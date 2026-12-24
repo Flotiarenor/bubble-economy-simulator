@@ -12,8 +12,8 @@
   <div id="app"><p class="boot-status">正在加载 Phase 1 调试台……</p></div>
   <noscript><p class="boot-status">需要启用 JavaScript 才能运行本控制台。</p></noscript>
 
-  <!-- 本地 lightweight-charts v4 standalone（public/lib，经 Vite 作为静态资源提供）。 -->
-  <script src="/lib/lightweight-charts.standalone.production.js"></script>
+  <!-- 本地 lightweight-charts v4 standalone（public/phase1/vendor；与主界面的 v5 分开存放）。 -->
+  <script src="phase1/vendor/lightweight-charts.v4.js"></script>
   <!-- 仅用于新引擎联调，不属于玩家主界面。 -->
   <script type="module" src="/src/app/main.ts"></script>
 </body>

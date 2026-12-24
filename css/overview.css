@@ -3488,3 +3488,44 @@ button {
     font-size: 8.8px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Engine v2 overview preview (?engine=v2). Kept here so the accepted legacy
+   terminal keeps its exact styling when the preview marker is absent.
+   --------------------------------------------------------------------------- */
+
+.engine-v2-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid rgba(240, 185, 11, 0.36);
+  border-radius: 4px;
+  background: rgba(240, 185, 11, 0.07);
+  color: var(--mkt-yellow-bright);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.engine-source-note {
+  flex: none;
+  margin: 0 18px 6px;
+  padding: 4px 8px;
+  border-left: 2px solid rgba(240, 185, 11, 0.55);
+  border-radius: 2px;
+  background: rgba(240, 185, 11, 0.045);
+  color: var(--mkt-text-2);
+  font-size: 9.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.engine-v2-route-card .route-lead,
+.engine-v2-verdict .settle-note {
+  line-height: 1.65;
+}
+
+.engine-v2-verdict h2 {
+  margin-top: 6px;
+}

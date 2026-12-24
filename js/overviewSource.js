@@ -290,5 +290,85 @@
     };
   };
 
+  // ---------------------------------------------------------------------------
+  // Engine v2 routing. Legacy stays the default; v2 is selected either by an
+  // engine-v2 GameState (schemaVersion/monthIndex/market shape) or, for the few
+  // state-less calls, by the page-level mode set from ?engine=v2.
+  // ---------------------------------------------------------------------------
+
+  // Legacy defaults used by the dynamic overview normalization.
+  SRC.getTabs = function () {
+    return [{ id: 'stocks', label: '股票' }, { id: 'land', label: '地产' }];
+  };
+  SRC.getDefaultAsset = function (state, tab) {
+    return tab === 'land' ? 'land-index' : 'index';
+  };
+  SRC.getDefaultPeriod = function () {
+    return '15m';
+  };
+  SRC.getVisibleBars = function (periodId) {
+    var map = { minute: 0, '1s': 120, '15m': 96, '1h': 96, '4h': 0, '1d': 110, '1w': 0 };
+    return map[periodId] || 0;
+  };
+
+  function v2Provider() {
+    return G.overviewV2Source || null;
+  }
+
+  function modeIsV2() {
+    return !!(G.engineV2Mode && G.engineV2Mode.isActive());
+  }
+
+  function isV2State(state) {
+    if (G.engineV2Mode && typeof G.engineV2Mode.isV2State === 'function') {
+      return G.engineV2Mode.isV2State(state);
+    }
+    return !!(state && state.schemaVersion === 1
+      && typeof state.monthIndex === 'number'
+      && typeof state.cashYen === 'number'
+      && state.market && state.position && state.config
+      && Array.isArray(state.contracts)
+      && !state.metrics);
+  }
+
+  function wrapProviderMethod(method, stateIndex) {
+    var legacy = SRC[method];
+    if (typeof legacy !== 'function') return;
+    SRC[method] = function () {
+      var v2 = v2Provider();
+      var state = typeof stateIndex === 'number' ? arguments[stateIndex] : undefined;
+      var useV2 = !!v2 && typeof v2[method] === 'function'
+        && (isV2State(state) || ((state === undefined || state === null) && modeIsV2()));
+      if (useV2) return v2[method].apply(v2, arguments);
+      return legacy.apply(SRC, arguments);
+    };
+  }
+
+  SRC.isV2State = isV2State;
+  SRC.isEngineV2State = isV2State;
+
+  wrapProviderMethod('getPeriods', 0);
+  wrapProviderMethod('getAssets', 0);
+  wrapProviderMethod('getAsset', 0);
+  wrapProviderMethod('getSeries', 0);
+  wrapProviderMethod('getIndicators', 0);
+  wrapProviderMethod('getStats', 0);
+  wrapProviderMethod('getMonthly', 0);
+  wrapProviderMethod('getPrologue', 0);
+  wrapProviderMethod('getHeader', 0);
+  wrapProviderMethod('getAccount', 0);
+  wrapProviderMethod('getSettlement', 0);
+  wrapProviderMethod('getEconomic', 0);
+  wrapProviderMethod('getNews', 0);
+  wrapProviderMethod('getNewsList', 0);
+  wrapProviderMethod('getAssetSummary', 0);
+  wrapProviderMethod('getTicker', 0);
+  wrapProviderMethod('getPlainStockSector');
+  wrapProviderMethod('describe');
+  wrapProviderMethod('getTabs', 0);
+  wrapProviderMethod('getDefaultAsset', 0);
+  wrapProviderMethod('getDefaultPeriod', 0);
+  wrapProviderMethod('getVisibleBars', 1);
+
   G.overviewSource = SRC;
 })(window.Game = window.Game || {});

@@ -5,11 +5,20 @@
   var sim = G.sim;
   var S = G.state;
 
+  // ?engine=v2 previews the Phase 1 TypeScript engine through the same v2
+  // terminal. Default (no parameter) remains the accepted legacy path.
+  var engineV2ModeApi = G.engineV2Mode || null;
+  var engineV2Mode = engineV2ModeApi
+    ? engineV2ModeApi.setMode(engineV2ModeApi.detectFromLocation())
+    : 'legacy';
+  function isEngineV2() { return engineV2Mode === 'v2'; }
+  var engineV2CommandSeq = 0;
+
   // The real game start from SPEC.md. The dev benchmark uses a separate clone.
-  var gameState = S.initState(B.defaultSeed);
+  var gameState = isEngineV2() ? engineV2ModeApi.createInitialState() : S.initState(B.defaultSeed);
   var uiNotice = '';
   var activeView = 'overview';
-  var overviewUi = G.overview.defaultUi();
+  var overviewUi = G.overview.defaultUi(gameState);
   var appRoot = null;
   var chartHost = null;
   var chartInstance = null;
@@ -725,7 +734,11 @@
     try {
       var marker = captureFocus();
       appRoot.innerHTML = G.render.app(gameState, uiNotice, activeView, overviewUi);
-      var terminal = activeView === 'overview' && !gameState.over && !gameState.flags.interestShort;
+      var v2State = !!(G.overviewSource && typeof G.overviewSource.isV2State === 'function'
+        && G.overviewSource.isV2State(gameState));
+      var terminal = activeView === 'overview' && (v2State
+        ? !gameState.ended
+        : (!gameState.over && !gameState.flags.interestShort));
       appRoot.setAttribute('data-shell', terminal ? 'overview' : 'page');
       if (terminal) {
         var model = G.overview.buildModel(gameState, overviewUi);
@@ -761,7 +774,65 @@
     renderApp();
   }
 
+  function nextEngineV2CommandId() {
+    engineV2CommandSeq += 1;
+    return 'ui-v2-' + Date.now().toString(36) + '-' + engineV2CommandSeq;
+  }
+
+  // v2 month advance: the ONLY mutation path for the preview is
+  // EngineV2.dispatch(state, {type:'AdvanceMonth', commandId, expectedRevision}, state.revision).
+  function settleEngineV2Month() {
+    var rt = G.engineV2Mode ? G.engineV2Mode.runtime() : null;
+    if (!rt) {
+      uiNotice = '新引擎运行时未加载，无法结算。';
+      renderApp();
+      return;
+    }
+    if (gameState.ended) {
+      uiNotice = '本局已结束，不能继续结算。';
+      renderApp();
+      return;
+    }
+    var command = {
+      type: 'AdvanceMonth',
+      commandId: nextEngineV2CommandId(),
+      expectedRevision: gameState.revision
+    };
+    try {
+      var result = rt.dispatch(gameState, command, gameState.revision);
+      if (!result || !result.ok) {
+        uiNotice = G.engineV2Mode.formatError(result && result.error
+          ? result.error : { code: 'UNKNOWN', message: 'dispatch 返回了无效结果' });
+        if (result && result.state) gameState = result.state;
+        renderApp();
+        return;
+      }
+      gameState = result.state;
+      uiNotice = '';
+      renderApp();
+    } catch (error) {
+      console.error(error);
+      uiNotice = '新引擎结算异常：' + (error && error.message ? error.message : error);
+      renderApp();
+    }
+  }
+
   function handleAction(action) {
+    if (isEngineV2()) {
+      if (action === 'settleTurn') { settleEngineV2Month(); return; }
+      if (action === 'restart') {
+        gameState = G.engineV2Mode.createInitialState();
+        uiNotice = '';
+        activeView = 'overview';
+        overviewUi = G.overview.defaultUi(gameState);
+        renderApp();
+        return;
+      }
+      // The legacy action layer must never run against a v2 state.
+      uiNotice = '新引擎预览当前只支持总览与月度结算；该操作尚未接入。';
+      renderApp();
+      return;
+    }
     switch (action) {
       case 'buyLand':
         applyResult(G.actions.buyLand(gameState, readValue('land-buy-id')));
@@ -844,11 +915,15 @@
         }
         case 'set-selector-tab': {
           var selectorTab = target.getAttribute('data-selector-tab');
-          if (selectorTab !== 'stocks' && selectorTab !== 'land') return true;
+          var availableTabs = G.overview.getTabs(gameState);
+          var tabKnown = false;
+          for (var ti = 0; ti < availableTabs.length; ti++) {
+            if (availableTabs[ti].id === selectorTab) tabKnown = true;
+          }
+          if (!tabKnown) return true;
           overviewUi.selectorTab = selectorTab;
           if (G.overview.groupOf(gameState, overviewUi.selectedAsset) !== selectorTab) {
-            overviewUi.selectedAsset = selectorTab === 'land'
-              ? G.overview.LAND_INDEX : G.overview.STOCK_INDEX;
+            overviewUi.selectedAsset = G.overview.defaultAsset(gameState, selectorTab);
           }
           overviewUi.query = '';
           uiNotice = '';
@@ -858,7 +933,7 @@
         case 'set-period': {
           var period = target.getAttribute('data-period');
           var known = false;
-          var periods = G.overview.getPeriods();
+          var periods = G.overview.getPeriods(gameState);
           for (var i = 0; i < periods.length; i++) {
             if (periods[i].id === period) known = true;
           }
@@ -896,9 +971,19 @@
           renderApp();
           return true;
         case 'mark-news':
+          if (isEngineV2()) {
+            uiNotice = '新引擎预览的消息是只读引擎事件，已读状态不可更改。';
+            renderApp();
+            return true;
+          }
           applyResult(G.actions.markNewsRead(gameState, target.getAttribute('data-news-id')));
           return true;
         case 'mark-all-news':
+          if (isEngineV2()) {
+            uiNotice = '新引擎预览的消息是只读引擎事件，已读状态不可更改。';
+            renderApp();
+            return true;
+          }
           applyResult(G.actions.markAllNewsRead(gameState));
           return true;
       }
@@ -957,6 +1042,9 @@
 
   G.main = {
     phase: '4',
+    getEngineMode: function () {
+      return engineV2Mode;
+    },
     getState: function () {
       return gameState;
     },

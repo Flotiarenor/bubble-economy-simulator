@@ -1,7 +1,8 @@
 /**
  * Minimal typings for the locally served lightweight-charts v4 standalone build
- * (public/lib/lightweight-charts.standalone.production.js). Only the surface the
- * app uses is declared; no @types package and no network fetch are involved.
+ * (public/phase1/vendor/lightweight-charts.v4.js, kept separate from the v5 build
+ * used by the v2 terminal). Only the surface the app uses is declared; no
+ * @types package and no network fetch are involved.
  */
 interface LwcSeries {
   setData(data: ReadonlyArray<{ time: number; value: number }>): void;

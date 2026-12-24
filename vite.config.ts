@@ -12,7 +12,10 @@ const copyTerminalRuntime = {
   name: 'copy-terminal-runtime',
   closeBundle() {
     cpSync(resolve(root, 'js'), resolve(root, 'dist/js'), { recursive: true });
-    cpSync(resolve(root, 'lib/panzoom.min.js'), resolve(root, 'dist/lib/panzoom.min.js'));
+    // The v2 terminal loads the v5 chart build + panzoom from lib/ as classic
+    // scripts. public/phase1/vendor holds the separate v4 build for phase1.html,
+    // so copying the whole lib/ directory does not shadow it in dist.
+    cpSync(resolve(root, 'lib'), resolve(root, 'dist/lib'), { recursive: true });
   },
 };
 
@@ -38,6 +41,11 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
+    // Vitest writes short-lived temp files under tests/; do not let the dev
+    // watcher crash on a locked temp file while tests are running.
+    watch: {
+      ignored: ['**/tests/**', '**/res/**', '**/dist/**'],
+    },
   },
   preview: {
     host: '127.0.0.1',
