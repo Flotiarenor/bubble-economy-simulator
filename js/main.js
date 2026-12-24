@@ -26,8 +26,10 @@
   var chartVolumeOverlayEl = null;
   var chartAxisTimeEl = null;
   var chartAxisPriceEl = null;
+  var chartVolumeTagEl = null;
   var chartRecordsByTime = {};
   var chartRenderState = null;
+  var chartHoverDebug = null;
   var chartMetrics = {
     created: 0, mounts: 0, updates: 0,
     seriesCreated: 0, priceSeriesCreated: 0, volumeSeriesCreated: 0
@@ -192,9 +194,11 @@
   function hideAxisTags() {
     if (chartAxisTimeEl) chartAxisTimeEl.hidden = true;
     if (chartAxisPriceEl) chartAxisPriceEl.hidden = true;
+    if (chartVolumeTagEl) chartVolumeTagEl.hidden = true;
   }
 
   function resetChartHover() {
+    chartHoverDebug = null;
     if (!chartRenderState || !chartLegendEl) {
       hideAxisTags();
       return;
@@ -225,49 +229,84 @@
     return chartRenderState && chartRenderState.kind === 'intraday' ? chartAreaSeries : chartCandleSeries;
   }
 
-  // The HTML axis tags belong to the single chart: time at the global time axis
-  // and price at the right edge of the price pane. When the pointer is in the
-  // native volume pane, the tag is anchored to that bar's price/close.
-  function positionPriceAxisTags(record, source, mouseY) {
-    if (!chartHost || !chartInstance) return;
+  // One time tag at the global bottom axis, shared by both panes.
+  function positionSharedTimeTag(record) {
+    if (!chartHost || !chartInstance) return false;
     var width = chartHost.clientWidth;
-    var height = chartHost.clientHeight;
-    if (!width || !height) return;
+    if (!width) return false;
     var x = chartInstance.timeScale().timeToCoordinate(record.time);
-    if (x == null || !Number.isFinite(x)) return;
+    if (x == null || !Number.isFinite(x)) return false;
     x = Math.max(38, Math.min(width - 26, x));
     if (chartAxisTimeEl) {
       chartAxisTimeEl.textContent = G.overview.formatTime(record.time, chartRenderState.period);
       chartAxisTimeEl.style.left = Math.round(x) + 'px';
       chartAxisTimeEl.hidden = false;
     }
-    if (!chartAxisPriceEl) return;
+    return true;
+  }
+
+  // paneIndex 0: the rounded price tag follows the pointer price on the price
+  // pane's own right axis. The volume tag is never shown in this mode.
+  function positionPricePaneTag(record, mouseY) {
+    if (chartVolumeTagEl) chartVolumeTagEl.hidden = true;
+    if (!chartHost || !chartInstance || !chartAxisPriceEl) return;
+    if (!positionSharedTimeTag(record)) return;
     var active = activePriceSeries();
-    var y = null;
-    var value = null;
-    if (source === 'price' && typeof mouseY === 'number') {
-      y = mouseY;
-      if (active && typeof active.coordinateToPrice === 'function') {
-        value = active.coordinateToPrice(mouseY);
-      }
-    } else if (active && typeof active.priceToCoordinate === 'function') {
-      value = active === chartAreaSeries ? record.price : record.close;
-      y = active.priceToCoordinate(value);
-    }
+    var paneEl = chartInstance.panes()[0].getHTMLElement();
+    var paneHeight = paneEl ? paneEl.getBoundingClientRect().height : chartHost.clientHeight;
+    var y = Math.max(12, Math.min(paneHeight - 12, mouseY));
+    var value = active && typeof active.coordinateToPrice === 'function'
+      ? active.coordinateToPrice(y)
+      : null;
     if (value == null || !Number.isFinite(value)) {
-      value = active === chartAreaSeries ? record.price : record.close;
+      chartAxisPriceEl.hidden = true;
+      return;
     }
-    if (y == null || !Number.isFinite(y)) y = height / 2;
-    y = Math.max(10, Math.min(height - 32, y));
     chartAxisPriceEl.textContent = G.overview.formatNumber(Math.round(value * 100) / 100);
-    chartAxisPriceEl.className = 'axis-tag axis-price-tag ' + hoverToneClass(record.tone);
+    chartAxisPriceEl.className = 'axis-tag axis-price-tag chart-price-tag ' + hoverToneClass(record.tone);
     chartAxisPriceEl.style.top = Math.round(y) + 'px';
     chartAxisPriceEl.hidden = false;
   }
 
-  // Single-chart native crosshair: vertical spans panes automatically; the
-  // horizontal line remains native to the pane under the pointer. We only keep
-  // the HTML legend/readout in sync.
+  // paneIndex 1: hide the price tag entirely. The volume tag is mapped from the
+  // pointer's pane-local Y through the histogram series' own right scale, then
+  // placed on that same scale inside pane 1's DOM bounds.
+  function positionVolumePaneTag(record, mouseY) {
+    if (chartAxisPriceEl) chartAxisPriceEl.hidden = true;
+    if (!chartHost || !chartInstance || !chartVolumeTagEl || !chartVolumeSeries) return null;
+    if (!positionSharedTimeTag(record)) return null;
+    var hostRect = chartHost.getBoundingClientRect();
+    var paneEl = chartInstance.panes()[1].getHTMLElement();
+    if (!paneEl) {
+      chartVolumeTagEl.hidden = true;
+      return null;
+    }
+    var paneRect = paneEl.getBoundingClientRect();
+    var paneTop = paneRect.top - hostRect.top;
+    var paneHeight = paneRect.height;
+    var localY = Math.max(12, Math.min(paneHeight - 12, mouseY));
+    var value = chartVolumeSeries.coordinateToPrice(localY);
+    if (value == null || !Number.isFinite(value)) {
+      chartVolumeTagEl.hidden = true;
+      return null;
+    }
+    var tone = record.volumeTone || record.tone || 'flat';
+    chartVolumeTagEl.textContent = G.overview.formatCompact(value);
+    chartVolumeTagEl.className = 'axis-tag chart-volume-tag ' + hoverToneClass(tone);
+    chartVolumeTagEl.style.top = Math.round(paneTop + localY) + 'px';
+    chartVolumeTagEl.hidden = false;
+    return {
+      value: value,
+      localY: localY,
+      paneTop: paneTop,
+      paneHeight: paneHeight,
+      labelTop: paneTop + localY
+    };
+  }
+
+  // Native single-chart crosshair: vertical spans both panes and horizontal is
+  // confined to the hovered pane by v5 itself. Only legend and HTML tags are
+  // maintained here; no cross-pane price is substituted for the volume scale.
   function handleChartHover(param) {
     if (!chartRenderState || !chartInstance || !chartHost) {
       hideAxisTags();
@@ -276,13 +315,40 @@
     var record = param && param.time != null && param.point
       ? chartRecordsByTime[chartTimeKey(param.time)]
       : null;
-    if (!record || param.point.x < 0 || param.point.y < 0) {
+    var paneIndex = param ? param.paneIndex : undefined;
+    if (!record || param.point.x < 0 || param.point.y < 0
+      || (paneIndex !== 0 && paneIndex !== 1)) {
       resetChartHover();
       return;
     }
-    var inVolumePane = param.paneIndex === 1;
     updateHoverLegends(record);
-    positionPriceAxisTags(record, inVolumePane ? 'volume' : 'price', inVolumePane ? null : param.point.y);
+    if (paneIndex === 1) {
+      var volumeTag = positionVolumePaneTag(record, param.point.y);
+      chartHoverDebug = {
+        paneIndex: 1,
+        pointX: param.point.x,
+        pointY: param.point.y,
+        localY: volumeTag ? volumeTag.localY : null,
+        paneTop: volumeTag ? volumeTag.paneTop : null,
+        paneHeight: volumeTag ? volumeTag.paneHeight : null,
+        volume: volumeTag ? volumeTag.value : null,
+        volumeLabel: volumeTag ? chartVolumeTagEl.textContent : null,
+        volumeLabelTop: volumeTag ? volumeTag.labelTop : null,
+        priceLabelHidden: !!chartAxisPriceEl && chartAxisPriceEl.hidden,
+        volumeLabelHidden: !!chartVolumeTagEl && chartVolumeTagEl.hidden
+      };
+    } else {
+      positionPricePaneTag(record, param.point.y);
+      chartHoverDebug = {
+        paneIndex: 0,
+        pointX: param.point.x,
+        pointY: param.point.y,
+        priceLabel: chartAxisPriceEl ? chartAxisPriceEl.textContent : null,
+        priceLabelTop: chartAxisPriceEl ? parseFloat(chartAxisPriceEl.style.top) : null,
+        priceLabelHidden: !!chartAxisPriceEl && chartAxisPriceEl.hidden,
+        volumeLabelHidden: !!chartVolumeTagEl && chartVolumeTagEl.hidden
+      };
+    }
   }
 
   function scheduleVolumeOverlay() {
@@ -513,6 +579,7 @@
     chartVolumeOverlayEl = appRoot.querySelector('[data-volume-overlay]');
     chartAxisTimeEl = appRoot.querySelector('[data-axis-time]');
     chartAxisPriceEl = appRoot.querySelector('[data-axis-price]');
+    chartVolumeTagEl = appRoot.querySelector('[data-chart-volume-label]');
     chartRenderState = model.chart;
     if (!slot) return;
     chartMetrics.mounts += 1;
@@ -895,6 +962,9 @@
     },
     getUi: function () {
       return G.overview.normalizeUi(overviewUi, gameState);
+    },
+    getHoverInfo: function () {
+      return chartHoverDebug;
     },
     getChartInfo: function () {
       var chart = chartRenderState;

@@ -1909,6 +1909,39 @@ button {
   }
 }
 
+/* Pane-local follow tags: price tag on pane 0, volume tag on pane 1. */
+.axis-price-tag.chart-price-tag,
+.chart-volume-tag {
+  right: 5px;
+  min-width: 48px;
+  text-align: center;
+  transform: translateY(-50%);
+}
+
+.chart-volume-tag {
+  border-color: rgba(240, 185, 11, 0.35);
+  background: #2d2713;
+  color: var(--mkt-yellow-bright);
+}
+
+.chart-volume-tag.is-up {
+  border-color: rgba(46, 189, 133, 0.48);
+  background: #102a22;
+  color: #68dfb3;
+}
+
+.chart-volume-tag.is-down {
+  border-color: rgba(246, 70, 93, 0.48);
+  background: #35161e;
+  color: #ff8996;
+}
+
+.chart-volume-tag.is-flat {
+  border-color: rgba(240, 185, 11, 0.35);
+  background: #2d2713;
+  color: var(--mkt-yellow-bright);
+}
+
 @media (min-width: 1081px) and (max-height: 860px) {
   .settlement-panel {
     padding-top: 11px;

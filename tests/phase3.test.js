@@ -134,6 +134,8 @@ test('the initial overview renders the terminal dashboard without developer labe
   assert.match(html, /class="volume-pane-overlay" data-volume-overlay/);
   assert.match(html, /aria-label="成交量柱状图读数"/);
   assert.match(html, /aria-label="成交量读数"/);
+  assert.match(html, /class="axis-tag axis-price-tag chart-price-tag is-flat" data-axis-price data-chart-price-label hidden/);
+  assert.match(html, /class="axis-tag chart-volume-tag is-flat" data-chart-volume-label hidden/);
   assert.match(html, /class="legend-row legend-ohlc"/);
   assert.match(html, /class="legend-row legend-ma"/);
   assert.match(html, /data-sort-key="name"/);

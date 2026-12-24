@@ -609,7 +609,8 @@
       + '<div class="volume-pane-head"><div class="chart-volume-legend" data-chart-volume-legend aria-label="成交量读数">'
       + volumeLegendHtml + '</div><span class="volume-pane-title">成交量</span></div></div>'
       + '<div class="axis-tag axis-time-tag" data-axis-time hidden></div>'
-      + '<div class="axis-tag axis-price-tag is-flat" data-axis-price hidden></div>'
+      + '<div class="axis-tag axis-price-tag chart-price-tag is-flat" data-axis-price data-chart-price-label hidden></div>'
+      + '<div class="axis-tag chart-volume-tag is-flat" data-chart-volume-label hidden></div>'
       + chartEmpty + '</div>'
       + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(asset.name) + ' · ' + esc(chart.periodLabel) + ' · 月线锚定</span>'
       + '<span>' + esc(chart.count + ' 根行情') + '</span></footer></section>';
