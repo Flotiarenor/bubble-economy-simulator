@@ -2997,3 +2997,353 @@ button {
     font-size: 8.5px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Round 3: separate OHLC/MA/volume legends, quieter Binance-style lists
+   --------------------------------------------------------------------------- */
+
+/* Legend hierarchy: OHLC row -> MA row above the plot, volume row under the pane */
+
+.chart-legend {
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 0;
+  min-height: 0;
+  padding: 0 17px;
+  border-radius: 0;
+  font-family: var(--mkt-mono);
+  font-size: 9.4px;
+  line-height: 1.45;
+}
+
+.chart-legend .legend-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px 9px;
+  min-height: 18px;
+  padding: 3px 0 2px;
+}
+
+.chart-legend .legend-row + .legend-row {
+  border-top: 1px solid rgba(51, 59, 71, 0.3);
+}
+
+.chart-legend.is-live {
+  background: rgba(41, 49, 61, 0.18);
+}
+
+.chart-legend .legend-label {
+  color: #707a8a;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 9px;
+}
+
+.chart-legend .legend-value {
+  color: #e1e5ea;
+  font-weight: 500;
+}
+
+.chart-legend .legend-item.is-up .legend-value { color: var(--mkt-up); }
+.chart-legend .legend-item.is-down .legend-value { color: var(--mkt-down); }
+
+.chart-legend .legend-item.legend-avg .legend-value {
+  color: var(--mkt-yellow);
+}
+
+.chart-legend .legend-item.legend-ma7 .legend-label,
+.chart-legend .legend-item.legend-ma7 .legend-value { color: #e7b416; }
+
+.chart-legend .legend-item.legend-ma25 .legend-label,
+.chart-legend .legend-item.legend-ma25 .legend-value { color: #b48cff; }
+
+.chart-legend .legend-item.legend-ma99 .legend-label,
+.chart-legend .legend-item.legend-ma99 .legend-value { color: #5ca4ff; }
+
+.chart-volume-legend {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: 23px;
+  padding: 3px 17px;
+  border-top: 1px solid rgba(51, 59, 71, 0.42);
+  background: rgba(11, 14, 17, 0.2);
+  color: var(--mkt-text-2);
+  font-family: var(--mkt-mono);
+  font-size: 9.4px;
+  line-height: 1.4;
+  transition: background 0.1s ease;
+}
+
+.chart-volume-legend.is-live {
+  background: rgba(41, 49, 61, 0.24);
+}
+
+.chart-volume-legend .legend-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px 12px;
+  min-height: 16px;
+}
+
+.chart-volume-legend .legend-label {
+  color: #707a8a;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 9px;
+}
+
+.chart-volume-legend .legend-value {
+  color: #d9dde3;
+  font-weight: 500;
+}
+
+.chart-volume-legend .legend-item.is-up .legend-value { color: var(--mkt-up); }
+.chart-volume-legend .legend-item.is-down .legend-value { color: var(--mkt-down); }
+
+.chart-volume-legend + .chart-foot {
+  padding-top: 3px;
+  padding-bottom: 7px;
+  border-top: 0;
+}
+
+/* Period tabs: quiet text row, white active instead of gold pills/underlines */
+
+.chart-toolbar .period-btn {
+  height: 25px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--mkt-text-3);
+  box-shadow: none;
+  font-weight: 500;
+}
+
+.chart-toolbar .period-btn:hover {
+  background: transparent;
+  color: var(--mkt-text);
+}
+
+.chart-toolbar .period-btn.is-active {
+  background: transparent;
+  color: #ffffff;
+  box-shadow: none;
+  font-weight: 650;
+}
+
+/* Watchlist order: title -> search -> tabs -> headers -> rows */
+
+.selector-panel .selector-top {
+  padding-bottom: 5px;
+}
+
+.selector-panel .asset-tools {
+  margin: 0 3px 6px;
+}
+
+.selector-panel .selector-tabs {
+  align-items: center;
+  gap: 15px;
+  height: 23px;
+  margin: 0 4px 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.selector-panel .selector-tab {
+  height: 23px;
+  padding: 0;
+  background: transparent;
+  color: var(--mkt-text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.selector-panel .selector-tab:hover {
+  background: transparent;
+  color: var(--mkt-text);
+}
+
+.selector-panel .selector-tab.is-active {
+  background: transparent;
+  color: #ffffff;
+  font-weight: 650;
+  box-shadow: none;
+}
+
+.selector-panel .selector-tab.is-active::after {
+  content: none;
+  display: none;
+}
+
+/* Rows: thin, no warm highlight; placeholder logo slot -> name -> code */
+
+.asset-list-head,
+.asset-row {
+  grid-template-columns: minmax(0, 1fr) 58px 59px;
+  column-gap: 4px;
+}
+
+.asset-row {
+  min-height: 34px;
+  padding: 3px 5px 3px 7px;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+}
+
+.asset-row:hover {
+  background: rgba(255, 255, 255, 0.026);
+}
+
+.asset-row.is-selected {
+  border-left-color: rgba(234, 236, 239, 0.78);
+  background: rgba(255, 255, 255, 0.042);
+}
+
+.asset-row .asset-main {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+}
+
+.asset-logo-slot {
+  display: inline-block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border: 1px solid #303845;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0.78;
+}
+
+.asset-row.is-selected .asset-logo-slot {
+  border-color: #596573;
+  opacity: 1;
+}
+
+.asset-copy {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.asset-row .asset-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: #d8dce2;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.asset-row .asset-code {
+  flex: 0 0 auto;
+  color: #5f6977;
+  font-family: var(--mkt-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.015em;
+}
+
+.asset-row.is-selected .asset-name {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.asset-row.is-selected .asset-code {
+  color: #9aa3af;
+}
+
+.asset-row .asset-price {
+  color: #ccd1d8;
+}
+
+/* Active sort direction reads as a quiet white emphasis, not a gold accent. */
+.asset-sort.is-active {
+  color: #d9dde3;
+}
+
+.asset-sort.is-active i {
+  color: #ffffff;
+}
+
+/* Ticker: compact 29px strip, still readable and comfortably paced */
+
+.ticker-bar {
+  flex-basis: 29px;
+  height: 29px;
+  border-radius: 5px;
+}
+
+.ticker-caption {
+  gap: 5px;
+  padding: 0 9px;
+  font-size: 8.5px;
+  letter-spacing: 0.035em;
+}
+
+.ticker-caption i {
+  width: 3px;
+  height: 3px;
+  box-shadow: 0 0 0 2px rgba(240, 185, 11, 0.1);
+}
+
+.ticker-group {
+  gap: 10px;
+  padding-right: 10px;
+}
+
+.ticker-item {
+  height: 20px;
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.ticker-name,
+.ticker-value,
+.ticker-change {
+  font-size: 9.8px;
+  line-height: 1;
+}
+
+@media (min-width: 1081px) and (max-width: 1400px) {
+  .chart-legend .legend-row {
+    gap: 1px 7px;
+  }
+
+  .chart-legend .legend-label {
+    font-size: 8.5px;
+  }
+}
+
+@media (min-width: 1081px) and (max-height: 860px) {
+  .chart-legend .legend-row {
+    min-height: 16px;
+    padding-top: 2px;
+    padding-bottom: 1px;
+  }
+
+  .chart-legend .legend-label {
+    font-size: 8.4px;
+  }
+
+  .chart-volume-legend {
+    min-height: 20px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .chart-volume-legend .legend-label {
+    font-size: 8.4px;
+  }
+}

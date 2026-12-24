@@ -124,6 +124,13 @@ test('the initial overview renders the terminal dashboard without developer labe
   assert.match(html, /data-ui-action="set-period"/);
   assert.match(html, /class="asset-stat-strip"/);
   assert.match(html, /data-asset-search/);
+  assert.ok(html.indexOf('data-asset-search') < html.indexOf('data-selector-tab'),
+    'asset-class tabs must follow the search field');
+  assert.equal(html.includes('data-asset-count'), false, 'no result-count badge beside search');
+  assert.match(html, /class="asset-logo-slot"/);
+  assert.match(html, /data-chart-volume-legend/);
+  assert.match(html, /class="legend-row legend-ohlc"/);
+  assert.match(html, /class="legend-row legend-ma"/);
   assert.match(html, /data-sort-key="name"/);
   assert.match(html, /模拟行情/);
   assert.match(html, /data-ui-action="mark-all-news"/);

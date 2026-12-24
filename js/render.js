@@ -342,9 +342,9 @@
       + '" data-ui-action="select-asset" data-asset-key="' + esc(item.key) + '"'
       + ' title="' + esc(item.name + ' · ' + item.sector) + '"'
       + ' aria-pressed="' + (item.selected ? 'true' : 'false') + '">'
-      + '<span class="asset-main">' + renderAssetAvatar(item, '')
-      + '<span class="asset-copy"><span class="asset-code">' + esc(item.code) + '</span>'
-      + '<span class="asset-name">' + esc(item.name) + '</span></span></span>'
+      + '<span class="asset-main"><span class="asset-logo-slot" aria-hidden="true"></span>'
+      + '<span class="asset-copy"><span class="asset-name">' + esc(item.name) + '</span>'
+      + '<span class="asset-code">' + esc(item.code) + '</span></span></span>'
       + '<span class="asset-price">' + esc(O.formatNumber(item.price)) + '</span>'
       + '<span class="asset-change ' + toneClass(item.tone) + '">' + signedChange(item.changeBp) + '</span>'
       + '</button>';
@@ -384,30 +384,44 @@
     return value == null ? '—' : O.formatNumber(Math.round(value * 100) / 100);
   }
 
-  // Default/latest or hovered bar legend. main.js reuses this exact renderer
-  // when the crosshair moves, so no price/MA math is repeated in DOM code.
+  function legendRow(cls, content) {
+    return '<div class="legend-row ' + cls + '">' + content + '</div>';
+  }
+
+  // Top price/OHLC legend. MA is deliberately a separate row; volume lives in
+  // its own legend under the volume pane via R.overviewVolumeLegend.
+  // main.js reuses these renderers on crosshair moves and latest-bar restore.
   R.overviewLegend = function (record, kind, periodId) {
-    if (!record) return '<span class="legend-empty">移入图表查看行情明细</span>';
-    var time = O.formatTime(record.time, periodId);
-    if (kind === 'intraday') {
-      return legendItem('时间', time)
-        + legendItem('价', legendNumber(record.price))
-        + legendItem('均价', record.avgPrice == null ? '—' : Number(record.avgPrice).toFixed(2))
-        + legendItem('涨跌', O.formatSignedBpPercent(record.changeBp, 2), toneClass(record.tone))
-        + legendItem('量', O.formatCompact(record.volume), '', O.formatNumber(record.volume))
-        + legendItem('额', O.formatCompact(record.turnover), '', O.formatNumber(record.turnover));
+    if (!record) {
+      return legendRow('legend-ohlc', '<span class="legend-empty">移入图表查看行情明细</span>');
     }
-    return legendItem('时间', time)
-      + legendItem('开', legendNumber(record.open))
-      + legendItem('高', legendNumber(record.high))
-      + legendItem('低', legendNumber(record.low))
-      + legendItem('收', legendNumber(record.close))
-      + legendItem('涨跌幅', O.formatSignedBpPercent(record.changeBp, 2), toneClass(record.tone))
-      + legendItem('振幅', O.formatBpPercent(record.amplitudeBp, 2))
-      + legendItem('MA7', legendNumber(record.ma7), 'legend-ma7')
-      + legendItem('MA25', legendNumber(record.ma25), 'legend-ma25')
-      + legendItem('MA99', legendNumber(record.ma99), 'legend-ma99')
-      + legendItem('Vol', O.formatCompact(record.volume), '', O.formatNumber(record.volume));
+    var time = O.formatTime(record.time, periodId);
+    var tone = toneClass(record.tone);
+    if (kind === 'intraday') {
+      return legendRow('legend-ohlc', legendItem('时间', time)
+        + legendItem('价', legendNumber(record.price))
+        + legendItem('均价', record.avgPrice == null ? '—' : Number(record.avgPrice).toFixed(2), 'legend-avg')
+        + legendItem('涨跌额', O.formatSignedNumber(record.change), tone)
+        + legendItem('涨跌幅', O.formatSignedBpPercent(record.changeBp, 2), tone));
+    }
+    return legendRow('legend-ohlc', legendItem('时间', time)
+        + legendItem('开', legendNumber(record.open))
+        + legendItem('高', legendNumber(record.high))
+        + legendItem('低', legendNumber(record.low))
+        + legendItem('收', legendNumber(record.close))
+        + legendItem('涨跌额', O.formatSignedNumber(record.change), tone)
+        + legendItem('涨跌幅', O.formatSignedBpPercent(record.changeBp, 2), tone)
+        + legendItem('振幅', O.formatBpPercent(record.amplitudeBp, 2)))
+      + legendRow('legend-ma', legendItem('MA7', legendNumber(record.ma7), 'legend-ma7')
+        + legendItem('MA25', legendNumber(record.ma25), 'legend-ma25')
+        + legendItem('MA99', legendNumber(record.ma99), 'legend-ma99'));
+  };
+
+  R.overviewVolumeLegend = function (record) {
+    if (!record) return legendRow('legend-volume', '<span class="legend-empty">成交量 —</span>');
+    var volumeTone = toneClass(record.volumeTone || record.tone);
+    return legendRow('legend-volume', legendItem('Vol', O.formatCompact(record.volume), volumeTone, O.formatNumber(record.volume))
+      + legendItem('成交额', O.formatCompact(record.turnover), volumeTone, O.formatNumber(record.turnover)));
   };
 
   R.overviewAssetRows = function (selector) {
@@ -537,6 +551,7 @@
         + '<strong>' + esc(chart.emptyTitle) + '</strong><span>' + esc(chart.emptyText) + '</span></div>'
       : '';
     var legendHtml = R.overviewLegend(chart.latest, chart.kind, chart.period);
+    var volumeLegendHtml = R.overviewVolumeLegend(chart.latest);
     var unreadPill = model.news.unreadCount > 0
       ? '<span class="news-unread">' + model.news.unreadCount + ' 条未读</span>'
       : '<span class="news-unread is-zero">已读</span>';
@@ -593,19 +608,19 @@
       + '<div class="axis-tag axis-time-tag" data-axis-time hidden></div>'
       + '<div class="axis-tag axis-price-tag is-flat" data-axis-price hidden></div>'
       + chartEmpty + '</div>'
+      + '<div class="chart-volume-legend" data-chart-volume-legend aria-label="成交量读数">' + volumeLegendHtml + '</div>'
       + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(asset.name) + ' · ' + esc(chart.periodLabel) + ' · 月线锚定</span>'
       + '<span>' + esc(chart.count + ' 根行情') + '</span></footer></section>';
 
     var selectorHtml = '<section class="terminal-panel selector-panel" aria-labelledby="overview-selector-title">'
       + '<div class="selector-top"><div class="panel-heading"><div><span class="panel-kicker">MARKETS</span>'
-      + '<h2 id="overview-selector-title">行情列表</h2></div></div>'
-      + '<div class="selector-tabs" role="group" aria-label="资产类别">' + selectorTabs + '</div></div>'
+      + '<h2 id="overview-selector-title">行情列表</h2></div></div></div>'
       + '<div class="asset-tools"><label class="asset-search' + (model.selector.hasQuery ? ' has-query' : '') + '">'
       + '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.2" stroke="currentColor" stroke-width="1.5"/><path d="m12.5 12.5 3.7 3.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
       + '<input type="search" data-asset-search value="' + esc(model.selector.query) + '" placeholder="搜索代码 / 名称" autocomplete="off" spellcheck="false" aria-label="筛选当前资产列表">'
       + '<button type="button" class="asset-search-clear" data-ui-action="clear-query" aria-label="清空搜索"'
-      + (model.selector.hasQuery ? '' : ' hidden') + '>×</button></label>'
-      + '<span class="asset-result-count" data-asset-count>' + esc(model.selector.summary) + '</span></div>'
+      + (model.selector.hasQuery ? '' : ' hidden') + '>×</button></label></div>'
+      + '<div class="selector-tabs" role="group" aria-label="资产类别">' + selectorTabs + '</div>'
       + '<div class="asset-list-head" role="row">' + selectorColumns + '</div>'
       + '<div class="asset-list" role="list" data-asset-list aria-label="可切换行情的资产">' + assetRows + '</div></section>';
 

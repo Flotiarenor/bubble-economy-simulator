@@ -22,6 +22,7 @@
   var chartResizeObserver = null;
   var chartDataKey = null;
   var chartLegendEl = null;
+  var chartVolumeLegendEl = null;
   var chartAxisTimeEl = null;
   var chartAxisPriceEl = null;
   var chartRecordsByTime = {};
@@ -197,6 +198,10 @@
     chartLegendEl.innerHTML = G.render.overviewLegend(
       chartRenderState.latest, chartRenderState.kind, chartRenderState.period);
     chartLegendEl.classList.remove('is-live');
+    if (chartVolumeLegendEl) {
+      chartVolumeLegendEl.innerHTML = G.render.overviewVolumeLegend(chartRenderState.latest);
+      chartVolumeLegendEl.classList.remove('is-live');
+    }
     hideAxisTags();
   }
 
@@ -216,6 +221,10 @@
       chartLegendEl.innerHTML = G.render.overviewLegend(
         record, chartRenderState.kind, chartRenderState.period);
       chartLegendEl.classList.add('is-live');
+    }
+    if (chartVolumeLegendEl) {
+      chartVolumeLegendEl.innerHTML = G.render.overviewVolumeLegend(record);
+      chartVolumeLegendEl.classList.add('is-live');
     }
 
     var width = chartHost.clientWidth;
@@ -421,6 +430,7 @@
   function applyOverviewChart(model) {
     var slot = appRoot.querySelector('#overview-chart-slot');
     chartLegendEl = appRoot.querySelector('[data-chart-legend]');
+    chartVolumeLegendEl = appRoot.querySelector('[data-chart-volume-legend]');
     chartAxisTimeEl = appRoot.querySelector('[data-axis-time]');
     chartAxisPriceEl = appRoot.querySelector('[data-axis-price]');
     chartRenderState = model.chart;
@@ -660,8 +670,6 @@
     overviewUi = model.ui;
     var list = appRoot.querySelector('[data-asset-list]');
     if (list) list.innerHTML = G.render.overviewAssetRows(model.selector);
-    var count = appRoot.querySelector('[data-asset-count]');
-    if (count) count.textContent = model.selector.summary;
     var box = appRoot.querySelector('.asset-search');
     if (box) box.classList.toggle('has-query', model.selector.hasQuery);
     var clear = appRoot.querySelector('.asset-search-clear');

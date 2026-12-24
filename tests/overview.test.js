@@ -258,6 +258,66 @@ test('the generator is deterministic for the same state and exposes all 22 asset
   assert.equal(state.history.length, 0, 'display market feed never writes settled history');
 });
 
+test('price/MA/volume legends are split into separate rows with visible change amount and data', () => {
+  const state = fresh();
+  const model = O.buildModel(state, { period: '15m' });
+  const record = model.chart.latest;
+  assert.equal(typeof record.change, 'number');
+  assert.equal(record.change, record.close - (model.chart.records[model.chart.records.length - 2].close));
+
+  const top = Game.render.overviewLegend(record, 'candle', '15m');
+  assert.equal((top.match(/class="legend-row /g) || []).length, 2);
+  assert.match(top, /legend-row legend-ohlc/);
+  assert.match(top, /legend-row legend-ma/);
+  for (const label of ['时间', '开', '高', '低', '收', '涨跌额', '涨跌幅', '振幅']) {
+    assert.equal(top.includes('>' + label + '<'), true, 'top legend has ' + label);
+  }
+  for (const label of ['MA7', 'MA25', 'MA99']) {
+    assert.equal(top.includes('>' + label + '<'), true, 'MA row has ' + label);
+  }
+  assert.ok(top.indexOf('涨跌额') > top.indexOf('>收<'), 'change amount follows OHLC');
+  assert.equal(top.includes('>Vol<'), false, 'volume is not mixed into the OHLC/MA rows');
+  assert.equal(top.includes('成交额'), false);
+  assert.equal(top.includes(O.formatSignedNumber(record.change)), true);
+  assert.equal(top.includes(O.formatSignedBpPercent(record.changeBp, 2)), true);
+  assert.equal(top.includes(O.formatBpPercent(record.amplitudeBp, 2)), true);
+  assert.equal(top.includes(O.formatNumber(record.ma7)), true);
+
+  const volume = Game.render.overviewVolumeLegend(record);
+  assert.match(volume, /legend-volume/);
+  assert.equal(volume.includes('>Vol<'), true);
+  assert.equal(volume.includes('成交额'), true);
+  assert.equal(volume.includes(O.formatCompact(record.volume)), true);
+  assert.equal(volume.includes(O.formatCompact(record.turnover)), true);
+  assert.equal(volume.includes('MA7'), false);
+  assert.equal(volume.includes('>开<'), false);
+
+  const intradayModel = O.buildModel(state, { period: 'minute' });
+  const intradayTop = Game.render.overviewLegend(intradayModel.chart.latest, 'intraday', 'minute');
+  assert.equal((intradayTop.match(/class="legend-row /g) || []).length, 1);
+  for (const label of ['时间', '价', '均价', '涨跌额', '涨跌幅']) {
+    assert.equal(intradayTop.includes('>' + label + '<'), true, 'intraday legend has ' + label);
+  }
+  assert.equal(intradayTop.includes('MA7'), false);
+  assert.equal(intradayTop.includes('>Vol<'), false);
+  const intradayVolume = Game.render.overviewVolumeLegend(intradayModel.chart.latest);
+  assert.equal(intradayVolume.includes('>Vol<'), true);
+  assert.equal(intradayVolume.includes('成交额'), true);
+});
+
+test('watchlist rows keep an empty logo slot, then name, then code without colored avatars', () => {
+  const state = fresh();
+  const selector = O.buildModel(state, {}).selector;
+  const rows = Game.render.overviewAssetRows(selector);
+  const row = rows.match(/<button[^>]*data-asset-key="S-008"[^>]*>[\s\S]*?<\/button>/)[0];
+  assert.equal(row.includes('class="asset-logo-slot"'), true);
+  assert.equal(row.includes('asset-avatar'), false);
+  assert.equal(row.includes('avatar-letter'), false);
+  assert.ok(row.indexOf('asset-logo-slot') < row.indexOf('asset-name'));
+  assert.ok(row.indexOf('asset-name') < row.indexOf('asset-code'));
+  assert.match(row, /<span class="asset-name">野村证券<\/span><span class="asset-code">S-008<\/span>/);
+});
+
 test('a real settlement keeps official monthly anchors while simulated intraday periods stay separate', () => {
   const state = settle(fresh(), 1);
   const model = O.buildModel(state, O.defaultUi());
