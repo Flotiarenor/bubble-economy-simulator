@@ -13,6 +13,12 @@
 
 旧原型的部分账务问题会在后续重构中修复，当前基线只用于保留可复用的界面、数据格式和回归测试，不代表已经达到新的引擎目标。
 
+## 新引擎 Phase 1
+
+重构核心已与旧原型并存，位于 `src/engine/`，使用 TypeScript 与 Vitest，旧 `js/` 与旧测试保持不变。目前是单股票、单股票抵押池、单固定利率贷款产品、月频经营的最小闭环，尚未接入页面。五资金池月内共享冻结的逐档流动性阶梯，月末统一重估并触发追保/强平。
+
+接口、公式、默认校准、场景入口与未完成范围见 [ENGINE_PHASE1.md](ENGINE_PHASE1.md)。运行入口为 `npm run typecheck`、`npm test`、`npm run demo:phase1` 和 `npm run test:legacy`。
+
 ## 运行与验证
 
 ```powershell

@@ -1,0 +1,18 @@
+{
+  "name": "bubble-economy-simulator",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Single-player Japanese bubble economy simulator. The legacy prototype stays runnable while the engine v2 is built alongside it.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:legacy": "node --test tests/*.test.js",
+    "demo:phase1": "tsx src/demo/phase1.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.0.0"
+  }
+}
