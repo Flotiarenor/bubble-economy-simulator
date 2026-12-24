@@ -1,0 +1,374 @@
+{
+  "schema_version": 1,
+  "dataset_version": "curated-v1",
+  "generated_by": "scripts/curate-data.mjs",
+  "raw_root": "res/ (untouched raw downloads, local-only and ignored)",
+  "curated_root": "data/curated/ (normalized outputs committed for reproducibility)",
+  "inbox": "data/inbox/ (manual staging, not consumed)",
+  "analysis_window": {
+    "start": "1984-01-01",
+    "end": "1991-12-31",
+    "purpose": "原型72回合(1985-01..1990-12)及前后一年比较窗口；curated 全量保留，不截断"
+  },
+  "sources": [
+    {
+      "path": "res/5401历史数据.csv",
+      "bytes": 140012,
+      "sha256": "639ba0861100c7b051cda847b15bb3ffa4fcb1feb7923d989845224f7d7f031f"
+    },
+    {
+      "path": "res/6752历史数据.csv",
+      "bytes": 153797,
+      "sha256": "1dfb28f9112fec1277ebe57f8ddec6852ac2326ca4ce3b9a23ac0e3dace45394"
+    },
+    {
+      "path": "res/6758历史数据.csv",
+      "bytes": 135974,
+      "sha256": "65bef702d351a599dad88605e196684bd5bd4b2e794b942bfc11920f16da2406"
+    },
+    {
+      "path": "res/7203历史数据.csv",
+      "bytes": 133576,
+      "sha256": "6aedbeae1f487f0f98699710a513338b32281a0aa88b36461eedfeefe414c4a7"
+    },
+    {
+      "path": "res/7267历史数据.csv",
+      "bytes": 134022,
+      "sha256": "6171c55029faf49f0180d25ed409f0f6f285165fee92900e45905cd1c59ab1f9"
+    },
+    {
+      "path": "res/7751历史数据.csv",
+      "bytes": 139147,
+      "sha256": "b49cd66279c512188b31412e3fce8c0341407f0ee9e058cabc41c65c633bbc3d"
+    },
+    {
+      "path": "res/8001历史数据.csv",
+      "bytes": 131526,
+      "sha256": "e3888a3ac1dbf0ff18004a4c2b9f4151b52ad196e88442c87fb6d77496c2e896"
+    },
+    {
+      "path": "res/8031历史数据.csv",
+      "bytes": 134907,
+      "sha256": "efd687ae90b58099c79f10709ee14aa6b72713390a38808864aae4933faecb25"
+    },
+    {
+      "path": "res/8058历史数据.csv",
+      "bytes": 134359,
+      "sha256": "4df3b8e63baf5c935b800481977a4ceee7abf6c7cad7cc92ca90a27191569623"
+    },
+    {
+      "path": "res/8802历史数据.csv",
+      "bytes": 151322,
+      "sha256": "d7e72642a311628980bbb8e5cea7134594fb62cfe387c5ccdae7494c1f772f7c"
+    },
+    {
+      "path": "res/8830历史数据.csv",
+      "bytes": 136077,
+      "sha256": "b76d911154a61999619e7af747cd364b797a5e74a4af318650cf6056f84b1155"
+    },
+    {
+      "path": "res/archive.zip",
+      "bytes": 536131,
+      "sha256": "0b3d19bc9012f188fc78e91bd3c61999eafddf3a59d2b0295e29af8b45b4b626"
+    },
+    {
+      "path": "res/EXJPUS.csv",
+      "bytes": 13371,
+      "sha256": "c38c2a5a6c1860361d736e4ab6ae44221865484a7a138a6a74e475ac74b07cb0"
+    },
+    {
+      "path": "res/INTDSRJPM193N.csv",
+      "bytes": 17787,
+      "sha256": "38a66473d6f78b5065d4369d1943cf61f2a7b863744fc92341eb2c605fb365bc"
+    },
+    {
+      "path": "res/jgbcme_all.csv",
+      "bytes": 1199564,
+      "sha256": "85710e5037db557a8e1a81455f477c0e07738e3b041c7dda6d7c8248eda15908"
+    },
+    {
+      "path": "res/JPNCPALTT01IXNBM.csv",
+      "bytes": 20714,
+      "sha256": "4c632414c647c1cef764cd545d83f2fc4209d495373476491e0705622137ddce"
+    },
+    {
+      "path": "res/JPNRGDPR.csv",
+      "bytes": 1007,
+      "sha256": "30e26aa26390718b47e7db61e77d41080d7b3111f8806b61f04fed7ae697c3f7"
+    },
+    {
+      "path": "res/LRUNTTTTJPM156S.csv",
+      "bytes": 12963,
+      "sha256": "ea05c2bfc580f0a0873277308e32ef53dd3b2dacfa4f976e6abd3489fff46783"
+    },
+    {
+      "path": "res/MYAGM2JPM189S.csv",
+      "bytes": 19867,
+      "sha256": "b52e8438d69e53caddc655ad4b3011123b7e82cefa0498908f4629ed1d09d713"
+    },
+    {
+      "path": "res/NIKKEI225.csv",
+      "bytes": 125975,
+      "sha256": "796518cc1cef9ae94cab2c2ed2a46f2354cd58a9925a5d0a543b5503d80820dd"
+    },
+    {
+      "path": "res/QJPN628BIS.csv",
+      "bytes": 5602,
+      "sha256": "afba4a3e4f107e18257b8d51c272ed69986e3d9fcd7bfd65622f4ae58cd38d60"
+    },
+    {
+      "path": "res/三菱地产.csv",
+      "bytes": 151322,
+      "sha256": "d7e72642a311628980bbb8e5cea7134594fb62cfe387c5ccdae7494c1f772f7c"
+    },
+    {
+      "path": "res/三菱汽车.csv",
+      "bytes": 60585,
+      "sha256": "1890b4a790bb634f656e4baf73f5fbb6375c98ddf03af18181cf5c0729ee12f8"
+    },
+    {
+      "path": "res/三菱电机.csv",
+      "bytes": 137923,
+      "sha256": "9e36f8bac7f7d27ea1f110553a53c211a1b38178a8cc231c5bd3a81ca81419ff"
+    },
+    {
+      "path": "res/三菱重工.csv",
+      "bytes": 138588,
+      "sha256": "647cc11dc799538697e09a20c798901db4dc8b420b02ffc4206802394e87046a"
+    }
+  ],
+  "conventions": {
+    "encoding": "UTF-8 without BOM",
+    "line_ending": "LF",
+    "delimiter": ",",
+    "date": "YYYY-MM-DD",
+    "decimal": ".",
+    "percentages": "percentage points, e.g. 0.84 means 0.84%",
+    "equities_prices": "JPY per share, source numeric precision; close and adj_close kept separately; do not treat either as guaranteed historical nominal price",
+    "equities_volume": "shares, converted from K/M/B suffixed source; K/M/B display figures are approximate",
+    "macro_rates": "percent per annum as published; JGB yields percent per annum"
+  },
+  "equity_aliases": [
+    {
+      "source_file": "三菱地产.csv",
+      "asset_id": "8802",
+      "relation": "byte_identical_duplicate",
+      "canonical_source_file": "8802历史数据.csv"
+    }
+  ],
+  "archive_members": [
+    {
+      "name": "commodities.csv",
+      "bytes": 9718,
+      "sha256": "2f1198788189641bddc427d0790b8a51eb34bbbfa69566b5750fdc81c556ce06"
+    },
+    {
+      "name": "indices_monthly.csv",
+      "bytes": 74488,
+      "sha256": "2c4915c249c76429e30872af9c1aabd74b702f963b09cbbf02aa0d2a6cac2aff"
+    },
+    {
+      "name": "prices_monthly.csv",
+      "bytes": 3516794,
+      "sha256": "0c3506e03f13bf45a2b1bde6f17e62b5b3c6745669e11fed7a9bb1e1301a2a63"
+    }
+  ],
+  "quality_notes": [
+    "股票源文件含两种收盘列：close(原表“收盘”)与adj_close(原表“调整后收盘”)；两者均保留，未自行重算复权因子，也未确认供应商复权方法。",
+    "股票中文名文件的三菱电机/三菱汽车/三菱重工按名称与常见东证代码映射为6503/7211/7011，文件内无代码字段，属于名称推断映射。",
+    "三菱地产.csv与8802历史数据.csv字节完全一致，视为同一资产的重复文件，不重复计入14只资产。",
+    "三菱汽车文件仅覆盖1988-12-05至1991-12-30；其余13只多从1984-01-04开始；8058截止1991-12-24，其余多数1991-12-30。",
+    "FRED文件只做日期/数值规范化；频率、单位、标题按series_id元数据标注，未做季节调整、通胀调整或频率转换。JPNRGDPR单位按FRED/PWT口径标注为2017不变价美元百万。",
+    "World Bank archive 的 prices_monthly 以 commodity/unit 分行；indices_monthly 保留源表各分项指数水平，源表未在文件中注明基期。commodities.csv是包含2026年近期值的快照摘要，不能当作游戏历史时点数据。",
+    "JGB日频曲线仅保留可解析数值；源表中的“-”表示该期限无报价，输出为省略该(日期,期限)观测，不填零。",
+    "所有百分比保持源百分数口径；写引擎月度参数时必须按对应年化/月度规则显式换算并记录，不可直接把百分数当月率。"
+  ],
+  "outputs": [
+    {
+      "path": "equities/ohlcv_daily.csv",
+      "bytes": 1471780,
+      "sha256": "8f6a1dcf735b41af3bfa8eaa4f705669ed0de20e538c69428150b81fd47d831f",
+      "rows": 26295,
+      "columns": [
+        "date",
+        "asset_id",
+        "open",
+        "high",
+        "low",
+        "close",
+        "adj_close",
+        "volume",
+        "change_pct"
+      ],
+      "date_min": "1984-01-04",
+      "date_max": "1991-12-30"
+    },
+    {
+      "path": "equities/assets.csv",
+      "bytes": 1742,
+      "sha256": "012ca07bcfbfec4b00bada82a37678d01a69e1d92e786326756e1cf4185d73e9",
+      "rows": 14,
+      "columns": [
+        "asset_id",
+        "ticker",
+        "name",
+        "name_en",
+        "currency",
+        "source_file",
+        "date_min",
+        "date_max",
+        "trading_days",
+        "id_basis"
+      ],
+      "date_min": null,
+      "date_max": null
+    },
+    {
+      "path": "equities/aliases.csv",
+      "bytes": 130,
+      "sha256": "98378a11152e4b03ed28fcd6b2e982085512f1fc9d395d4ea59235e7a26be60c",
+      "rows": 1,
+      "columns": [
+        "source_file",
+        "canonical_asset_id",
+        "relation",
+        "canonical_source_file"
+      ],
+      "date_min": null,
+      "date_max": null
+    },
+    {
+      "path": "macro/series.csv",
+      "bytes": 1071,
+      "sha256": "f76792296c8171dd7eeafd5fc8a751206b7c83538706e2689285e438a04d65c0",
+      "rows": 8,
+      "columns": [
+        "series_id",
+        "title",
+        "frequency",
+        "unit",
+        "source_file",
+        "date_min",
+        "date_max",
+        "observations",
+        "missing_rows"
+      ],
+      "date_min": null,
+      "date_max": null
+    },
+    {
+      "path": "macro/observations.csv",
+      "bytes": 318163,
+      "sha256": "d48096b43c5a446943ffc65a46b2ab030762a3456d6155a57c6a5cb9170d4ad5",
+      "rows": 10377,
+      "columns": [
+        "date",
+        "series_id",
+        "value"
+      ],
+      "date_min": "1953-01-01",
+      "date_max": "2026-11-01"
+    },
+    {
+      "path": "macro/jgb_yield_curve_daily.csv",
+      "bytes": 3164908,
+      "sha256": "2634a6ac36b9d743a423ebe6bd8ce7f3941355cf2f34dda1e59ae8d509913040",
+      "rows": 164452,
+      "columns": [
+        "date",
+        "tenor_years",
+        "yield_pct"
+      ],
+      "date_min": "1974-09-24",
+      "date_max": "2026-11-30"
+    },
+    {
+      "path": "commodities/catalog.csv",
+      "bytes": 9580,
+      "sha256": "2b0c54760da88550e8282aeb8e0e0f1321c162201e842ce8a93bf65c0467da13",
+      "rows": 71,
+      "columns": [
+        "commodity_id",
+        "commodity",
+        "group",
+        "unit",
+        "indonesia_major",
+        "first_month",
+        "last_month",
+        "months",
+        "latest_price",
+        "change_1m_pct",
+        "change_12m_pct",
+        "change_5y_pct",
+        "all_time_high",
+        "all_time_high_month",
+        "avg_10y",
+        "vs_10y_avg_pct",
+        "percentile_10y"
+      ],
+      "date_min": null,
+      "date_max": null
+    },
+    {
+      "path": "commodities/indices_monthly.csv",
+      "bytes": 71929,
+      "sha256": "f372313e48da5c00b54ddc83b9f9fbb900c63af17e0e1d61c2231da79a719b18",
+      "rows": 803,
+      "columns": [
+        "date",
+        "total",
+        "energy",
+        "non_energy",
+        "agriculture",
+        "beverages",
+        "food",
+        "oils_meals",
+        "grains",
+        "other_food",
+        "raw_materials",
+        "timber",
+        "other_raw_materials",
+        "fertilizers",
+        "metals_minerals",
+        "base_metals",
+        "precious_metals"
+      ],
+      "date_min": "1960-01-01",
+      "date_max": "2026-11-01"
+    },
+    {
+      "path": "commodities/prices_monthly.csv",
+      "bytes": 3454365,
+      "sha256": "992994aa896cdd85b06f8f82c70b7b37550b0b4532be5784cddf61e5917da1b4",
+      "rows": 50587,
+      "columns": [
+        "date",
+        "commodity_id",
+        "commodity",
+        "group",
+        "unit",
+        "price",
+        "mom_pct",
+        "yoy_pct"
+      ],
+      "date_min": "1960-01-01",
+      "date_max": "2026-11-01"
+    },
+    {
+      "path": "source_inventory.csv",
+      "bytes": 2587,
+      "sha256": "e4abee637483beaacfa54c4f438c6c5759e67dca13f1e2160bba3a121529f9b8",
+      "rows": 25,
+      "columns": [
+        "source_file",
+        "dataset",
+        "raw_kind",
+        "canonical_output",
+        "status",
+        "notes"
+      ],
+      "date_min": null,
+      "date_max": null
+    }
+  ]
+}
