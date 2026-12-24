@@ -1,10 +1,15 @@
 import { RuleError } from '../errors';
 import {
+  buildLegacyLandParcels,
+  LEGACY72_NEWS,
+} from './data/legacy72LandAndNews';
+import {
   LEGACY72_STOCK_REFERENCES,
   LEGACY72_TURNS,
 } from './data/legacy72Reference';
 import type {
   MigrationMonthPolicy,
+  MultiBankProductDefinition,
   MultiMarketProfile,
   MultiStockAssetDefinition,
   MultiStockScenario,
@@ -92,6 +97,45 @@ function legacyActs(): ScenarioActDefinition[] {
   ];
 }
 
+function legacyBankProducts(): MultiBankProductDefinition[] {
+  return [
+    {
+      id: 'B-001',
+      name: '短期无抵押借贷',
+      type: 'loan',
+      collateral: 'none',
+      limitBasis: 'equity',
+      limitBp: 3000,
+      rateSpreadBp: 100,
+      fixedShortBp: 10_000,
+    },
+    {
+      id: 'B-002',
+      name: '地产借贷',
+      type: 'loan',
+      collateral: 'land',
+      limitBasis: 'collateral',
+      rateSpreadBp: 0,
+      fixedShortBp: null,
+    },
+    {
+      id: 'B-003',
+      name: '地产出售',
+      type: 'service',
+      collateral: 'land',
+    },
+    {
+      id: 'B-004',
+      name: '股票抵押借贷',
+      type: 'loan',
+      collateral: 'stock',
+      limitBasis: 'collateral',
+      rateSpreadBp: 50,
+      fixedShortBp: null,
+    },
+  ];
+}
+
 function oldRoundOfTurn(turnIndex: number): number {
   return turnIndex + 1;
 }
@@ -104,12 +148,18 @@ function oldActOfTurn(turnIndex: number): 1 | 2 | 3 {
 }
 
 function legacyPolicy(turnIndex: number): MigrationMonthPolicy {
+  const round = oldRoundOfTurn(turnIndex);
   const act = oldActOfTurn(turnIndex);
   if (act === 1) {
     return {
       policyRateAnnualBp: 30 * 12,
       stockDiscountBp: 5000,
       stockPoolLtvBp: 7000,
+      landPoolLtvBp: 7000,
+      landApprFactorBp: 10_500,
+      dividendYieldAnnualBp: 200,
+      rentYieldAnnualBp: 200,
+      landStressSlippageBp: 0,
       newBorrowShortBp: 3500,
       rolloverBaseBp: 9950,
     };
@@ -119,6 +169,11 @@ function legacyPolicy(turnIndex: number): MigrationMonthPolicy {
       policyRateAnnualBp: 40 * 12,
       stockDiscountBp: 5000,
       stockPoolLtvBp: 7000,
+      landPoolLtvBp: 7000,
+      landApprFactorBp: 11_000,
+      dividendYieldAnnualBp: 200,
+      rentYieldAnnualBp: 200,
+      landStressSlippageBp: 0,
       newBorrowShortBp: 5000,
       rolloverBaseBp: 9850,
     };
@@ -127,6 +182,11 @@ function legacyPolicy(turnIndex: number): MigrationMonthPolicy {
     policyRateAnnualBp: 85 * 12,
     stockDiscountBp: 5000,
     stockPoolLtvBp: 4500,
+    landPoolLtvBp: 4500,
+    landApprFactorBp: 9000,
+    dividendYieldAnnualBp: 200,
+    rentYieldAnnualBp: 200,
+    landStressSlippageBp: round <= 62 ? 800 : 1200,
     newBorrowShortBp: 7000,
     rolloverBaseBp: 6800,
   };
@@ -165,12 +225,22 @@ export function buildLegacy72Scenario(): MultiStockScenario {
   const policyByTurn = Array.from({ length: LEGACY72_TURNS }, (_, turnIndex) => legacyPolicy(turnIndex));
   return {
     id: 'legacy72-stocks-synthetic-v1',
-    rulesVersion: 'stage-a-v1',
-    title: '旧题材 72 回合 · 12 只股票（合成参考世界线）',
+    rulesVersion: 'stage-d-v1',
+    title: '旧题材 72 回合 · 12 只股票 / 8 块地产 / 4 银行产品（合成参考世界线）',
     turns: LEGACY72_TURNS,
     calendar: { startYear: 1985, startMonth: 1 },
     acts: legacyActs(),
     assets,
+    landParcels: buildLegacyLandParcels(LEGACY72_TURNS),
+    bankProducts: legacyBankProducts(),
+    news: LEGACY72_NEWS.map((item) => ({ ...item })),
+    credit: {
+      shortTermMonths: 12,
+      longTermMonths: 36,
+      rolloverShortPenaltyBp: 1500,
+      forcedSaleFeeBp: 100,
+      acquisitionGaugeStart: 6000,
+    },
     policyByTurn,
     initialCashYen: 10_000_000,
     fees: {
@@ -185,7 +255,7 @@ export function buildLegacy72Scenario(): MultiStockScenario {
     },
     gameplaySeed: 12345,
     provenance:
-      '固定合成参考世界线，非真实历史，也非旧原型精确随机/heat轨迹。由 scripts/generate-legacy72-reference.mjs 离线生成后冻结。',
+      '固定合成参考世界线，非真实历史，也非旧原型精确随机/heat轨迹。股票参考路径由 scripts/generate-legacy72-reference.mjs 离线生成后冻结；地产与新闻按旧平衡表参数迁移。',
   };
 }
 
@@ -335,6 +405,75 @@ export function validateScenario(scenario: MultiStockScenario): void {
   }
   if (weightSum !== 10_000) throw new RuleError('INVALID_SCENARIO', `index weights must sum to 10000, got ${weightSum}`);
 
+  if (!Array.isArray(scenario.landParcels)) {
+    throw new RuleError('INVALID_SCENARIO', 'scenario.landParcels must be an array');
+  }
+  const landIds = new Set<string>();
+  for (const parcel of scenario.landParcels) {
+    if (typeof parcel.id !== 'string' || parcel.id.trim() === '') throw new RuleError('INVALID_SCENARIO', 'land parcel id is required');
+    if (landIds.has(parcel.id)) throw new RuleError('INVALID_SCENARIO', `duplicate land parcel id ${parcel.id}`);
+    landIds.add(parcel.id);
+    if (typeof parcel.name !== 'string' || parcel.name.trim() === '') throw new RuleError('INVALID_SCENARIO', `land ${parcel.id} name is required`);
+    if (typeof parcel.kind !== 'string' || parcel.kind.trim() === '') throw new RuleError('INVALID_SCENARIO', `land ${parcel.id} kind is required`);
+    assertInt(parcel.x, `${parcel.id}.x`, 0, 1000);
+    assertInt(parcel.y, `${parcel.id}.y`, 0, 1000);
+    assertInt(parcel.initialValueYen, `${parcel.id}.initialValueYen`, 1);
+    assertInt(parcel.baseSellSlippageBp, `${parcel.id}.baseSellSlippageBp`, 0, 10_000);
+    assertInt(parcel.maxSellSlippageBp, `${parcel.id}.maxSellSlippageBp`, parcel.baseSellSlippageBp, 10_000);
+    if (!Array.isArray(parcel.referenceValuesYen) || parcel.referenceValuesYen.length !== scenario.turns) {
+      throw new RuleError('INVALID_SCENARIO', `${parcel.id}: referenceValuesYen must have exactly scenario.turns entries`);
+    }
+    for (let t = 0; t < parcel.referenceValuesYen.length; t++) {
+      assertInt(parcel.referenceValuesYen[t], `${parcel.id}.referenceValuesYen[${t}]`, 1);
+    }
+  }
+
+  if (!Array.isArray(scenario.bankProducts)) {
+    throw new RuleError('INVALID_SCENARIO', 'scenario.bankProducts must be an array');
+  }
+  const productIds = new Set<string>();
+  for (const product of scenario.bankProducts) {
+    if (typeof product.id !== 'string' || product.id.trim() === '') throw new RuleError('INVALID_SCENARIO', 'product id is required');
+    if (productIds.has(product.id)) throw new RuleError('INVALID_SCENARIO', `duplicate product id ${product.id}`);
+    productIds.add(product.id);
+    if (product.type !== 'loan' && product.type !== 'service') {
+      throw new RuleError('INVALID_SCENARIO', `${product.id}.type must be loan or service`);
+    }
+    if (product.collateral !== 'none' && product.collateral !== 'stock' && product.collateral !== 'land') {
+      throw new RuleError('INVALID_SCENARIO', `${product.id}.collateral is invalid`);
+    }
+    if (product.type === 'loan') {
+      assertInt(product.rateSpreadBp ?? 0, `${product.id}.rateSpreadBp`, -10_000, 10_000);
+      if (product.fixedShortBp !== null && product.fixedShortBp !== undefined) {
+        assertInt(product.fixedShortBp, `${product.id}.fixedShortBp`, 0, 10_000);
+      }
+      if (product.limitBasis === 'equity') {
+        assertInt(product.limitBp ?? 0, `${product.id}.limitBp`, 0, 10_000);
+      }
+    }
+  }
+
+  if (!Array.isArray(scenario.news)) {
+    throw new RuleError('INVALID_SCENARIO', 'scenario.news must be an array');
+  }
+  const newsIds = new Set<string>();
+  for (const item of scenario.news) {
+    if (typeof item.id !== 'string' || item.id.trim() === '') throw new RuleError('INVALID_SCENARIO', 'news id is required');
+    if (newsIds.has(item.id)) throw new RuleError('INVALID_SCENARIO', `duplicate news id ${item.id}`);
+    newsIds.add(item.id);
+    assertInt(item.atTurn, `${item.id}.atTurn`, 0, scenario.turns - 1);
+    assertInt(item.gaugeDelta, `${item.id}.gaugeDelta`, -10_000, 10_000);
+  }
+
+  if (!scenario.credit || typeof scenario.credit !== 'object') {
+    throw new RuleError('INVALID_SCENARIO', 'scenario.credit is required');
+  }
+  assertInt(scenario.credit.shortTermMonths, 'scenario.credit.shortTermMonths', 1, 120);
+  assertInt(scenario.credit.longTermMonths, 'scenario.credit.longTermMonths', scenario.credit.shortTermMonths, 240);
+  assertInt(scenario.credit.rolloverShortPenaltyBp, 'scenario.credit.rolloverShortPenaltyBp', 0, 10_000);
+  assertInt(scenario.credit.forcedSaleFeeBp, 'scenario.credit.forcedSaleFeeBp', 0, 10_000);
+  assertInt(scenario.credit.acquisitionGaugeStart, 'scenario.credit.acquisitionGaugeStart', 0, 10_000);
+
   if (!Array.isArray(scenario.policyByTurn) || scenario.policyByTurn.length !== scenario.turns) {
     throw new RuleError('INVALID_SCENARIO', 'policyByTurn must have exactly scenario.turns entries');
   }
@@ -343,6 +482,11 @@ export function validateScenario(scenario: MultiStockScenario): void {
     assertInt(p.policyRateAnnualBp, `policyByTurn[${t}].policyRateAnnualBp`);
     assertInt(p.stockDiscountBp, `policyByTurn[${t}].stockDiscountBp`, 0, 10_000);
     assertInt(p.stockPoolLtvBp, `policyByTurn[${t}].stockPoolLtvBp`, 0, 10_000);
+    assertInt(p.landPoolLtvBp, `policyByTurn[${t}].landPoolLtvBp`, 0, 10_000);
+    assertInt(p.landApprFactorBp, `policyByTurn[${t}].landApprFactorBp`, 0, 50_000);
+    assertInt(p.dividendYieldAnnualBp, `policyByTurn[${t}].dividendYieldAnnualBp`, 0, 10_000);
+    assertInt(p.rentYieldAnnualBp, `policyByTurn[${t}].rentYieldAnnualBp`, 0, 10_000);
+    assertInt(p.landStressSlippageBp, `policyByTurn[${t}].landStressSlippageBp`, 0, 10_000);
     assertInt(p.newBorrowShortBp, `policyByTurn[${t}].newBorrowShortBp`, 0, 10_000);
     assertInt(p.rolloverBaseBp, `policyByTurn[${t}].rolloverBaseBp`, 0, 10_000);
   }
