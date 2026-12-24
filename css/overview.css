@@ -1973,33 +1973,6 @@ button {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ticker-track {
-    animation: none;
-  }
-
-  .ticker-viewport {
-    overflow-x: auto;
-    -webkit-mask-image: none;
-    mask-image: none;
-    scrollbar-color: var(--mkt-line-strong) transparent;
-    scrollbar-width: thin;
-  }
-
-  .ticker-group[aria-hidden="true"] {
-    display: none;
-  }
-
-  .ticker-caption i {
-    animation: none;
-  }
-
-  .settle-btn,
-  .settle-btn i {
-    transition: none;
-  }
-}
-
 /* ---------------------------------------------------------------------------
    Round 2: market header, K-line toolbar, legend, axis tags, filters, macro
    --------------------------------------------------------------------------- */
@@ -3345,5 +3318,140 @@ button {
 
   .chart-volume-legend .legend-label {
     font-size: 8.4px;
+  }
+}
+
+
+/* ---------------------------------------------------------------------------
+   Round 5: one LWC v5 chart, native price pane + native volume pane
+   --------------------------------------------------------------------------- */
+
+.chart-panel > .chart-stage {
+  min-height: 220px;
+  margin: 2px 8px 0;
+  overflow: hidden;
+  border: 1px solid #252c37;
+  border-radius: 6px;
+  background:
+    radial-gradient(520px 220px at 50% 4%, rgba(240, 185, 11, 0.025), transparent 72%),
+    rgba(12, 15, 20, 0.42);
+}
+
+.single-pane-chart-host {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Overlay inside native pane 1 (positioned from IPaneApi.getHTMLElement). */
+.volume-pane-overlay {
+  position: absolute;
+  top: var(--volume-top, 74%);
+  right: 0;
+  left: 0;
+  z-index: 8;
+  height: 23px;
+  border-top: 1px solid #2e3744;
+  background: linear-gradient(180deg, rgba(11, 14, 17, 0.92) 0%, rgba(11, 14, 17, 0.34) 100%);
+  pointer-events: none;
+}
+
+.volume-pane-overlay .volume-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 22px;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.volume-pane-overlay .chart-volume-legend {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--mkt-mono);
+  font-size: 9.4px;
+  line-height: 1.4;
+}
+
+.volume-pane-overlay .chart-volume-legend.is-live {
+  background: transparent;
+}
+
+.volume-pane-overlay .chart-volume-legend .legend-row {
+  min-height: 0;
+  padding: 0;
+  gap: 1px 10px;
+}
+
+.volume-pane-overlay .chart-volume-legend .legend-label {
+  color: #707a8a;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 9px;
+}
+
+.volume-pane-overlay .chart-volume-legend .legend-value {
+  color: #d9dde3;
+  font-weight: 500;
+}
+
+.volume-pane-overlay .chart-volume-legend .legend-item.is-up .legend-value { color: var(--mkt-up); }
+.volume-pane-overlay .chart-volume-legend .legend-item.is-down .legend-value { color: var(--mkt-down); }
+
+.volume-pane-title {
+  flex: none;
+  color: #5c6674;
+  font-family: var(--mkt-mono);
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+.chart-panel > .chart-stage + .chart-foot {
+  padding-top: 5px;
+  padding-bottom: 7px;
+  border-top: 0;
+}
+
+@media (min-width: 1081px) and (max-height: 860px) {
+  .volume-pane-overlay {
+    height: 21px;
+  }
+
+  .volume-pane-overlay .volume-pane-head {
+    height: 20px;
+  }
+
+  .volume-pane-overlay .chart-volume-legend {
+    font-size: 8.8px;
+  }
+
+  .volume-pane-overlay .chart-volume-legend .legend-label {
+    font-size: 8.4px;
+  }
+}
+
+@media (max-width: 760px) {
+  .terminal-center {
+    height: 700px;
+    min-height: 700px;
+  }
+
+  .chart-panel > .chart-stage {
+    min-height: 300px;
+  }
+
+  .volume-pane-overlay .volume-pane-head {
+    padding: 0 8px;
+  }
+
+  .volume-pane-overlay .chart-volume-legend {
+    font-size: 8.8px;
   }
 }

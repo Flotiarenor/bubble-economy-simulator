@@ -18,16 +18,20 @@
   var chartAvgSeries = null;
   var chartCandleSeries = null;
   var chartMaSeries = null;
-  var chartVolumeSeries = null;
+  var chartVolumeSeries = null; // the only histogram, owned by native pane 1
   var chartResizeObserver = null;
   var chartDataKey = null;
   var chartLegendEl = null;
   var chartVolumeLegendEl = null;
+  var chartVolumeOverlayEl = null;
   var chartAxisTimeEl = null;
   var chartAxisPriceEl = null;
   var chartRecordsByTime = {};
   var chartRenderState = null;
-  var chartMetrics = { created: 0, mounts: 0, updates: 0, seriesCreated: 0 };
+  var chartMetrics = {
+    created: 0, mounts: 0, updates: 0,
+    seriesCreated: 0, priceSeriesCreated: 0, volumeSeriesCreated: 0
+  };
 
   // ---------------------------------------------------------------------------
   // Phase 2 dev harness (the real action layer drives this)
@@ -205,6 +209,65 @@
     hideAxisTags();
   }
 
+  function updateHoverLegends(record) {
+    if (chartLegendEl) {
+      chartLegendEl.innerHTML = G.render.overviewLegend(
+        record, chartRenderState.kind, chartRenderState.period);
+      chartLegendEl.classList.add('is-live');
+    }
+    if (chartVolumeLegendEl) {
+      chartVolumeLegendEl.innerHTML = G.render.overviewVolumeLegend(record);
+      chartVolumeLegendEl.classList.add('is-live');
+    }
+  }
+
+  function activePriceSeries() {
+    return chartRenderState && chartRenderState.kind === 'intraday' ? chartAreaSeries : chartCandleSeries;
+  }
+
+  // The HTML axis tags belong to the single chart: time at the global time axis
+  // and price at the right edge of the price pane. When the pointer is in the
+  // native volume pane, the tag is anchored to that bar's price/close.
+  function positionPriceAxisTags(record, source, mouseY) {
+    if (!chartHost || !chartInstance) return;
+    var width = chartHost.clientWidth;
+    var height = chartHost.clientHeight;
+    if (!width || !height) return;
+    var x = chartInstance.timeScale().timeToCoordinate(record.time);
+    if (x == null || !Number.isFinite(x)) return;
+    x = Math.max(38, Math.min(width - 26, x));
+    if (chartAxisTimeEl) {
+      chartAxisTimeEl.textContent = G.overview.formatTime(record.time, chartRenderState.period);
+      chartAxisTimeEl.style.left = Math.round(x) + 'px';
+      chartAxisTimeEl.hidden = false;
+    }
+    if (!chartAxisPriceEl) return;
+    var active = activePriceSeries();
+    var y = null;
+    var value = null;
+    if (source === 'price' && typeof mouseY === 'number') {
+      y = mouseY;
+      if (active && typeof active.coordinateToPrice === 'function') {
+        value = active.coordinateToPrice(mouseY);
+      }
+    } else if (active && typeof active.priceToCoordinate === 'function') {
+      value = active === chartAreaSeries ? record.price : record.close;
+      y = active.priceToCoordinate(value);
+    }
+    if (value == null || !Number.isFinite(value)) {
+      value = active === chartAreaSeries ? record.price : record.close;
+    }
+    if (y == null || !Number.isFinite(y)) y = height / 2;
+    y = Math.max(10, Math.min(height - 32, y));
+    chartAxisPriceEl.textContent = G.overview.formatNumber(Math.round(value * 100) / 100);
+    chartAxisPriceEl.className = 'axis-tag axis-price-tag ' + hoverToneClass(record.tone);
+    chartAxisPriceEl.style.top = Math.round(y) + 'px';
+    chartAxisPriceEl.hidden = false;
+  }
+
+  // Single-chart native crosshair: vertical spans panes automatically; the
+  // horizontal line remains native to the pane under the pointer. We only keep
+  // the HTML legend/readout in sync.
   function handleChartHover(param) {
     if (!chartRenderState || !chartInstance || !chartHost) {
       hideAxisTags();
@@ -217,42 +280,35 @@
       resetChartHover();
       return;
     }
-    if (chartLegendEl) {
-      chartLegendEl.innerHTML = G.render.overviewLegend(
-        record, chartRenderState.kind, chartRenderState.period);
-      chartLegendEl.classList.add('is-live');
-    }
-    if (chartVolumeLegendEl) {
-      chartVolumeLegendEl.innerHTML = G.render.overviewVolumeLegend(record);
-      chartVolumeLegendEl.classList.add('is-live');
-    }
+    var inVolumePane = param.paneIndex === 1;
+    updateHoverLegends(record);
+    positionPriceAxisTags(record, inVolumePane ? 'volume' : 'price', inVolumePane ? null : param.point.y);
+  }
 
-    var width = chartHost.clientWidth;
-    var height = chartHost.clientHeight;
-    if (!width || !height) return;
-    var x = chartInstance.timeScale().timeToCoordinate(record.time);
-    if (x == null || !Number.isFinite(x)) x = param.point.x;
-    x = Math.max(38, Math.min(width - 26, x));
-    if (chartAxisTimeEl) {
-      chartAxisTimeEl.textContent = G.overview.formatTime(record.time, chartRenderState.period);
-      chartAxisTimeEl.style.left = Math.round(x) + 'px';
-      chartAxisTimeEl.hidden = false;
-    }
-    if (chartAxisPriceEl) {
-      var active = chartRenderState.kind === 'intraday' ? chartAreaSeries : chartCandleSeries;
-      var value = null;
-      if (active && typeof active.coordinateToPrice === 'function') {
-        value = active.coordinateToPrice(param.point.y);
-      }
-      if (value == null || !Number.isFinite(value)) {
-        value = chartRenderState.kind === 'intraday' ? record.price : record.close;
-      }
-      var y = Math.max(10, Math.min(height - 32, param.point.y));
-      chartAxisPriceEl.textContent = G.overview.formatNumber(Math.round(value * 100) / 100);
-      chartAxisPriceEl.className = 'axis-tag axis-price-tag ' + hoverToneClass(record.tone);
-      chartAxisPriceEl.style.top = Math.round(y) + 'px';
-      chartAxisPriceEl.hidden = false;
-    }
+  function scheduleVolumeOverlay() {
+    var raf = typeof window.requestAnimationFrame === 'function'
+      ? window.requestAnimationFrame.bind(window)
+      : function (fn) { return setTimeout(fn, 0); };
+    raf(function () {
+      positionVolumeOverlay();
+      raf(positionVolumeOverlay);
+    });
+  }
+
+  function positionVolumeOverlay() {
+    if (!chartInstance || !chartHost || !appRoot) return;
+    var stage = appRoot.querySelector('.chart-stage');
+    if (!stage) return;
+    var panes = chartInstance.panes();
+    if (panes.length < 2) return;
+    var paneEl = panes[1].getHTMLElement();
+    if (!paneEl) return;
+    var sr = stage.getBoundingClientRect();
+    var pr = paneEl.getBoundingClientRect();
+    if (pr.height <= 0) return;
+    var top = Math.max(0, Math.round(pr.top - sr.top - stage.clientTop));
+    stage.style.setProperty('--volume-top', top + 'px');
+    stage.style.setProperty('--volume-height', Math.round(pr.height) + 'px');
   }
 
   function resizeChart() {
@@ -260,31 +316,19 @@
     var slot = chartHost.parentNode;
     var width = chartHost.clientWidth || (slot ? slot.clientWidth : 0);
     var height = chartHost.clientHeight || (slot ? slot.clientHeight : 0);
-    if (width > 0 && height > 0) chartInstance.applyOptions({ width: width, height: height });
+    if (width > 0 && height > 0) {
+      chartInstance.applyOptions({ width: width, height: height });
+      scheduleVolumeOverlay();
+    }
   }
 
   function setSeriesVisible(series, visible) {
     if (series) series.applyOptions({ visible: visible });
   }
 
-  function ensureChartInstance(slot) {
-    if (!chartHost) {
-      chartHost = document.createElement('div');
-      chartHost.id = 'overview-chart-host';
-      chartHost.className = 'market-chart-host';
-      chartHost.setAttribute('role', 'img');
-    }
-    if (chartHost.parentNode !== slot) slot.appendChild(chartHost);
-    if (chartInstance) return true;
-
+  function baseChartOptions(width, height) {
     var lib = window.LightweightCharts;
-    if (!lib || typeof lib.createChart !== 'function') {
-      chartHost.classList.add('chart-unavailable');
-      return false;
-    }
-    var width = Math.max(300, slot.clientWidth || chartHost.clientWidth || 600);
-    var height = Math.max(220, slot.clientHeight || chartHost.clientHeight || 420);
-    chartInstance = lib.createChart(chartHost, {
+    return {
       width: width,
       height: height,
       layout: {
@@ -292,20 +336,26 @@
         textColor: '#929AA5',
         fontFamily: '"Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif',
         fontSize: 11,
-        attributionLogo: false
+        attributionLogo: false,
+        panes: {
+          enableResize: false,
+          separatorColor: '#2e3744',
+          separatorHoverColor: '#3a4554'
+        }
       },
       grid: {
-        vertLines: { color: 'rgba(51, 59, 71, 0.28)' },
-        horzLines: { color: 'rgba(51, 59, 71, 0.36)' }
+        vertLines: { color: 'rgba(51, 59, 71, 0.26)' },
+        horzLines: { color: 'rgba(51, 59, 71, 0.34)' }
       },
       rightPriceScale: {
         borderVisible: false,
         entireTextOnly: true,
         minimumWidth: 66,
-        scaleMargins: { top: 0.08, bottom: 0.24 }
+        scaleMargins: { top: 0.08, bottom: 0.08 }
       },
       timeScale: {
         borderVisible: false,
+        visible: true,
         timeVisible: true,
         secondsVisible: false,
         rightOffset: 4,
@@ -347,10 +397,31 @@
           return G.overview.formatNumber(Math.round(price * 100) / 100);
         }
       }
-    });
+    };
+  }
+
+  function ensureChartInstance(slot) {
+    if (!chartHost) {
+      chartHost = document.createElement('div');
+      chartHost.id = 'overview-chart-host';
+      chartHost.className = 'market-chart-host single-pane-chart-host';
+      chartHost.setAttribute('role', 'img');
+    }
+    if (chartHost.parentNode !== slot) slot.appendChild(chartHost);
+    if (chartInstance) return true;
+
+    var lib = window.LightweightCharts;
+    if (!lib || typeof lib.createChart !== 'function' || !lib.AreaSeries
+      || !lib.LineSeries || !lib.CandlestickSeries || !lib.HistogramSeries) {
+      chartHost.classList.add('chart-unavailable');
+      return false;
+    }
+    var width = Math.max(300, slot.clientWidth || chartHost.clientWidth || 600);
+    var height = Math.max(220, slot.clientHeight || chartHost.clientHeight || 460);
+    chartInstance = lib.createChart(chartHost, baseChartOptions(width, height));
     chartMetrics.created += 1;
 
-    chartAreaSeries = chartInstance.addAreaSeries({
+    chartAreaSeries = chartInstance.addSeries(lib.AreaSeries, {
       lineColor: '#F0B90B',
       lineWidth: 2,
       topColor: 'rgba(240, 185, 11, 0.22)',
@@ -364,8 +435,8 @@
       crosshairMarkerBorderColor: '#0B0E11',
       crosshairMarkerBackgroundColor: '#F0B90B',
       priceFormat: { type: 'price', precision: 0, minMove: 1 }
-    });
-    chartAvgSeries = chartInstance.addLineSeries({
+    }, 0);
+    chartAvgSeries = chartInstance.addSeries(lib.LineSeries, {
       color: '#F0B90B',
       lineWidth: 1,
       priceLineVisible: false,
@@ -373,8 +444,8 @@
       crosshairMarkerVisible: false,
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
       visible: false
-    });
-    chartCandleSeries = chartInstance.addCandlestickSeries({
+    }, 0);
+    chartCandleSeries = chartInstance.addSeries(lib.CandlestickSeries, {
       upColor: '#2EBD85',
       downColor: '#F6465D',
       borderUpColor: '#2EBD85',
@@ -388,39 +459,47 @@
       lastValueVisible: true,
       priceFormat: { type: 'price', precision: 0, minMove: 1 },
       visible: false
-    });
+    }, 0);
     chartMaSeries = {
-      ma7: chartInstance.addLineSeries({
+      ma7: chartInstance.addSeries(lib.LineSeries, {
         color: '#F0B90B', lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
         crosshairMarkerVisible: false, priceFormat: { type: 'price', precision: 2, minMove: 0.01 }, visible: false
-      }),
-      ma25: chartInstance.addLineSeries({
+      }, 0),
+      ma25: chartInstance.addSeries(lib.LineSeries, {
         color: '#B48CFF', lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
         crosshairMarkerVisible: false, priceFormat: { type: 'price', precision: 2, minMove: 0.01 }, visible: false
-      }),
-      ma99: chartInstance.addLineSeries({
+      }, 0),
+      ma99: chartInstance.addSeries(lib.LineSeries, {
         color: '#4F9BFF', lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
         crosshairMarkerVisible: false, priceFormat: { type: 'price', precision: 2, minMove: 0.01 }, visible: false
-      })
+      }, 0)
     };
-    chartVolumeSeries = chartInstance.addHistogramSeries({
-      priceScaleId: 'volume',
+    chartMetrics.priceSeriesCreated = 6;
+
+    chartInstance.addPane(true);
+    chartVolumeSeries = chartInstance.addSeries(lib.HistogramSeries, {
+      priceScaleId: 'right',
       priceFormat: { type: 'volume' },
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
-      base: 0,
-      visible: false
-    });
-    chartInstance.priceScale('volume').applyOptions({
-      scaleMargins: { top: 0.82, bottom: 0 },
-      visible: false,
-      borderVisible: false
-    });
-    chartMetrics.seriesCreated = 7;
+      base: 0
+    }, 1);
+    chartMetrics.volumeSeriesCreated = 1;
+    chartMetrics.seriesCreated = chartMetrics.priceSeriesCreated + chartMetrics.volumeSeriesCreated;
+
+    var panes = chartInstance.panes();
+    if (panes.length >= 2) {
+      panes[0].setStretchFactor(3.2);
+      panes[1].setStretchFactor(1);
+    }
+    chartInstance.priceScale('right', 0).applyOptions({ scaleMargins: { top: 0.08, bottom: 0.08 } });
+    chartInstance.priceScale('right', 1).applyOptions({ scaleMargins: { top: 0.2, bottom: 0.02 } });
+
     chartSeries = chartAreaSeries;
     chartInstance.subscribeCrosshairMove(handleChartHover);
-    if (typeof ResizeObserver !== 'undefined') {
+    chartInstance.timeScale().subscribeSizeChange(function () { scheduleVolumeOverlay(); });
+    if (typeof ResizeObserver !== 'undefined' && !chartResizeObserver) {
       chartResizeObserver = new ResizeObserver(function () { resizeChart(); });
       chartResizeObserver.observe(chartHost);
     }
@@ -431,6 +510,7 @@
     var slot = appRoot.querySelector('#overview-chart-slot');
     chartLegendEl = appRoot.querySelector('[data-chart-legend]');
     chartVolumeLegendEl = appRoot.querySelector('[data-chart-volume-legend]');
+    chartVolumeOverlayEl = appRoot.querySelector('[data-volume-overlay]');
     chartAxisTimeEl = appRoot.querySelector('[data-axis-time]');
     chartAxisPriceEl = appRoot.querySelector('[data-axis-price]');
     chartRenderState = model.chart;
@@ -445,8 +525,9 @@
       chartRecordsByTime[chartTimeKey(chart.records[r].time)] = chart.records[r];
     }
     chartHost.setAttribute('aria-label', chart.selected.name + ' ' + chart.periodLabel
-      + '行情，共 ' + chart.count + ' 根，模拟行情');
+      + '行情，共 ' + chart.count + ' 根，模拟行情；上方价格均线图，下方成交量图');
     if (chartDataKey === chart.signature) {
+      scheduleVolumeOverlay();
       resetChartHover();
       return;
     }
@@ -459,21 +540,17 @@
     var ma7Data = [];
     var ma25Data = [];
     var ma99Data = [];
-    var upVolume = 'rgba(46, 189, 133, 0.48)';
-    var downVolume = 'rgba(246, 70, 93, 0.48)';
+    var upVolume = 'rgba(46, 189, 133, 0.72)';
+    var downVolume = 'rgba(246, 70, 93, 0.72)';
 
     for (var i = 0; i < chart.records.length; i++) {
       var rec = chart.records[i];
-      var vColor = rec.volumeTone === 'up' ? upVolume : downVolume;
+      volumeData.push({ time: rec.time, value: rec.volume, color: rec.volumeTone === 'up' ? upVolume : downVolume });
       if (isIntraday) {
         areaData.push({ time: rec.time, value: rec.price });
         if (rec.avgPrice != null) avgData.push({ time: rec.time, value: rec.avgPrice });
-        volumeData.push({ time: rec.time, value: rec.volume, color: vColor });
       } else {
-        candleData.push({
-          time: rec.time, open: rec.open, high: rec.high, low: rec.low, close: rec.close
-        });
-        volumeData.push({ time: rec.time, value: rec.volume, color: vColor });
+        candleData.push({ time: rec.time, open: rec.open, high: rec.high, low: rec.low, close: rec.close });
         if (rec.ma7 != null) ma7Data.push({ time: rec.time, value: rec.ma7 });
         if (rec.ma25 != null) ma25Data.push({ time: rec.time, value: rec.ma25 });
         if (rec.ma99 != null) ma99Data.push({ time: rec.time, value: rec.ma99 });
@@ -484,10 +561,10 @@
     setSeriesVisible(chartAreaSeries, !empty && isIntraday);
     setSeriesVisible(chartAvgSeries, !empty && isIntraday);
     setSeriesVisible(chartCandleSeries, !empty && !isIntraday);
-    setSeriesVisible(chartVolumeSeries, !empty);
     setSeriesVisible(chartMaSeries.ma7, !empty && !isIntraday && ma7Data.length > 0);
     setSeriesVisible(chartMaSeries.ma25, !empty && !isIntraday && ma25Data.length > 0);
     setSeriesVisible(chartMaSeries.ma99, !empty && !isIntraday && ma99Data.length > 0);
+    setSeriesVisible(chartVolumeSeries, !empty);
 
     if (isIntraday) {
       var palette = chartPalette(chart.latest ? chart.latest.tone : 'flat');
@@ -511,9 +588,7 @@
     var intradayTime = isIntraday || chart.period === '1s' || chart.period === '15m'
       || chart.period === '1h' || chart.period === '4h';
     chartInstance.applyOptions({
-      rightPriceScale: { visible: !empty },
       timeScale: {
-        visible: !empty,
         timeVisible: intradayTime,
         secondsVisible: chart.period === '1s',
         barSpacing: chart.period === '1w' ? 20 : 8,
@@ -531,6 +606,7 @@
         });
       }
     }
+    scheduleVolumeOverlay();
     resetChartHover();
   }
 
@@ -822,6 +898,27 @@
     },
     getChartInfo: function () {
       var chart = chartRenderState;
+      var panes = chartInstance ? chartInstance.panes() : [];
+      var paneCount = panes.length;
+      var pricePaneSeries = paneCount > 0 ? panes[0].getSeries().length : 0;
+      var volumePaneSeries = paneCount > 1 ? panes[1].getSeries().length : 0;
+      var paneHeights = panes.map(function (pane) { return pane.getHeight(); });
+      var stretchFactors = panes.map(function (pane) { return pane.getStretchFactor(); });
+      var range = null;
+      var priceAxisWidth = null;
+      var volumeAxisWidth = null;
+      try { range = chartInstance ? chartInstance.timeScale().getVisibleLogicalRange() : null; } catch (_) {}
+      try { priceAxisWidth = chartInstance ? chartInstance.priceScale('right', 0).width() : null; } catch (_) {}
+      try { volumeAxisWidth = paneCount > 1 ? chartInstance.priceScale('right', 1).width() : null; } catch (_) {}
+      var overlayTop = null;
+      var overlayHeight = null;
+      try {
+        var stageEl = appRoot && appRoot.querySelector('.chart-stage');
+        if (stageEl) {
+          overlayTop = parseFloat(stageEl.style.getPropertyValue('--volume-top')) || null;
+          overlayHeight = parseFloat(stageEl.style.getPropertyValue('--volume-height')) || null;
+        }
+      } catch (_) {}
       return {
         created: chartMetrics.created,
         mounts: chartMetrics.mounts,
@@ -830,6 +927,10 @@
         dataKey: chartDataKey,
         hasInstance: !!chartInstance,
         hostMounted: !!(chartHost && chartHost.isConnected),
+        paneCount: paneCount,
+        volumePaneIndex: 1,
+        priceSeriesCount: pricePaneSeries,
+        volumeSeriesCount: volumePaneSeries,
         mode: chart ? chart.kind : null,
         period: chart ? chart.period : null,
         records: chart ? chart.count : 0,
@@ -838,7 +939,29 @@
         ma99Points: chart ? chart.records.filter(function (r) { return r.ma99 != null; }).length : 0,
         hasVolumeSeries: !!chartVolumeSeries,
         hasCandleSeries: !!chartCandleSeries,
-        hasAreaSeries: !!chartAreaSeries
+        hasAreaSeries: !!chartAreaSeries,
+        charts: {
+          created: chartMetrics.created,
+          panes: paneCount,
+          updates: chartMetrics.updates,
+          pricePaneSeries: pricePaneSeries,
+          volumePaneSeries: volumePaneSeries,
+          priceSeriesCreated: chartMetrics.priceSeriesCreated,
+          volumeSeriesCreated: chartMetrics.volumeSeriesCreated,
+          totalSeriesCreated: chartMetrics.seriesCreated,
+          hostMounted: !!(chartHost && chartHost.isConnected),
+          paneHeights: paneHeights,
+          stretchFactors: stretchFactors,
+          overlayTop: overlayTop,
+          overlayHeight: overlayHeight,
+          range: range,
+          priceAxisWidth: priceAxisWidth,
+          volumeAxisWidth: volumeAxisWidth,
+          pricePaneHasHistogram: false,
+          volumePaneHasHistogram: true,
+          version: window.LightweightCharts && window.LightweightCharts.version
+            ? window.LightweightCharts.version() : null
+        }
       };
     }
   };

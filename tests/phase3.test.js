@@ -109,6 +109,8 @@ test('the initial overview renders the terminal dashboard without developer labe
   assert.match(html, /本月结算/);
   assert.match(html, /股票综合指数/);
   assert.match(html, /id="overview-chart-slot"/);
+  assert.equal(html.includes('overview-volume-chart-slot'), false,
+    'volume is a native pane in the single chart, not a second chart slot');
   assert.match(html, /第 <strong>1<\/strong><i>\/ 72<\/i>/);
 
   assert.equal(html.includes('Phase 4'), false);
@@ -129,6 +131,9 @@ test('the initial overview renders the terminal dashboard without developer labe
   assert.equal(html.includes('data-asset-count'), false, 'no result-count badge beside search');
   assert.match(html, /class="asset-logo-slot"/);
   assert.match(html, /data-chart-volume-legend/);
+  assert.match(html, /class="volume-pane-overlay" data-volume-overlay/);
+  assert.match(html, /aria-label="成交量柱状图读数"/);
+  assert.match(html, /aria-label="成交量读数"/);
   assert.match(html, /class="legend-row legend-ohlc"/);
   assert.match(html, /class="legend-row legend-ma"/);
   assert.match(html, /data-sort-key="name"/);

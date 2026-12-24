@@ -605,10 +605,12 @@
       + '<div class="chart-legend" data-chart-legend aria-label="行情读数">' + legendHtml + '</div>'
       + '<div class="chart-stage' + (chart.empty ? ' is-empty' : '') + '">'
       + '<div id="overview-chart-slot" class="chart-slot"></div>'
+      + '<div class="volume-pane-overlay" data-volume-overlay role="group" aria-label="成交量柱状图读数">'
+      + '<div class="volume-pane-head"><div class="chart-volume-legend" data-chart-volume-legend aria-label="成交量读数">'
+      + volumeLegendHtml + '</div><span class="volume-pane-title">成交量</span></div></div>'
       + '<div class="axis-tag axis-time-tag" data-axis-time hidden></div>'
       + '<div class="axis-tag axis-price-tag is-flat" data-axis-price hidden></div>'
       + chartEmpty + '</div>'
-      + '<div class="chart-volume-legend" data-chart-volume-legend aria-label="成交量读数">' + volumeLegendHtml + '</div>'
       + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(asset.name) + ' · ' + esc(chart.periodLabel) + ' · 月线锚定</span>'
       + '<span>' + esc(chart.count + ' 根行情') + '</span></footer></section>';
 
