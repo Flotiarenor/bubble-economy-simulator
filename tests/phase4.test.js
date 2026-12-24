@@ -28,6 +28,7 @@ function loadGame() {
     'js/actions.js',
     'js/marketFixedData.js',
     'js/marketData.js',
+    'js/overviewSource.js',
     'js/overview.js',
     'js/render.js',
     'js/main.js'

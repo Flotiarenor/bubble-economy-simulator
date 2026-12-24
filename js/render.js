@@ -311,11 +311,11 @@
   function renderTickerItem(item, duplicate) {
     var hidden = duplicate ? ' tabindex="-1" aria-hidden="true"' : '';
     var change = signedChange(item.changeBp);
-    var label = item.label + ' ' + O.formatNumber(item.value) + ' ' + change;
+    var label = item.title + ' ' + O.formatNumber(item.value) + ' ' + change;
     return '<button type="button" class="ticker-item' + (item.selected ? ' is-selected' : '')
       + '" data-ui-action="select-asset" data-asset-key="' + esc(item.key) + '"'
-      + ' aria-label="' + esc(label) + '"' + hidden + '>'
-      + '<span class="ticker-name">' + esc(item.label) + '</span>'
+      + ' title="' + esc(label) + '" aria-label="' + esc(label) + '"' + hidden + '>'
+      + '<span class="ticker-name">' + esc(item.code) + '</span>'
       + '<span class="ticker-value">' + esc(O.formatNumber(item.value)) + '</span>'
       + '<span class="ticker-change ' + toneClass(item.tone) + '">' + change + '</span>'
       + '</button>';
@@ -340,13 +340,89 @@
   function renderAssetRow(item) {
     return '<button type="button" class="asset-row' + (item.selected ? ' is-selected' : '')
       + '" data-ui-action="select-asset" data-asset-key="' + esc(item.key) + '"'
+      + ' title="' + esc(item.name + ' · ' + item.sector) + '"'
       + ' aria-pressed="' + (item.selected ? 'true' : 'false') + '">'
-      + '<span class="asset-main"><span class="asset-code">' + esc(item.code) + '</span>'
-      + '<span class="asset-name" title="' + esc(item.name) + '">' + esc(item.name) + '</span></span>'
+      + '<span class="asset-main">' + renderAssetAvatar(item, '')
+      + '<span class="asset-copy"><span class="asset-code">' + esc(item.code) + '</span>'
+      + '<span class="asset-name">' + esc(item.name) + '</span></span></span>'
       + '<span class="asset-price">' + esc(O.formatNumber(item.price)) + '</span>'
       + '<span class="asset-change ' + toneClass(item.tone) + '">' + signedChange(item.changeBp) + '</span>'
       + '</button>';
   }
+
+  function renderAssetAvatar(asset, sizeClass) {
+    var tone = esc(asset.sectorTone || 'neutral');
+    var cls = 'asset-avatar is-' + esc(asset.kind || asset.avatar || 'stock') + ' tone-' + tone
+      + (sizeClass ? ' ' + sizeClass : '');
+    if (asset.kind === 'stock') {
+      return '<span class="' + cls + '" aria-hidden="true"><span class="avatar-letter">'
+        + esc(asset.ticker || asset.code) + '</span></span>';
+    }
+    if (asset.kind === 'stockIndex') {
+      return '<span class="' + cls + '" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none">'
+        + '<path d="M4 17V11m5 6V5m5 12V8m5 9V3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
+        + '</svg></span>';
+    }
+    if (asset.kind === 'landIndex') {
+      return '<span class="' + cls + '" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none">'
+        + '<path d="M4 20h16M6 20V9l4-3v14M10 20V4l5-1v17M15 20v-7l4 2v5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
+        + '</svg></span>';
+    }
+    return '<span class="' + cls + '" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none">'
+      + '<path d="M12 21s6-5.2 6-11a6 6 0 1 0-12 0c0 5.8 6 11 6 11Z" stroke="currentColor" stroke-width="1.9"/>'
+      + '<circle cx="12" cy="10" r="2" fill="currentColor"/></svg></span>';
+  }
+
+  function legendItem(label, value, cls, title) {
+    return '<span class="legend-item' + (cls ? ' ' + cls : '') + '"'
+      + (title ? ' title="' + esc(title) + '"' : '') + '>'
+      + '<span class="legend-label">' + esc(label) + '</span>'
+      + '<span class="legend-value">' + esc(value) + '</span></span>';
+  }
+
+  function legendNumber(value) {
+    return value == null ? '—' : O.formatNumber(Math.round(value * 100) / 100);
+  }
+
+  // Default/latest or hovered bar legend. main.js reuses this exact renderer
+  // when the crosshair moves, so no price/MA math is repeated in DOM code.
+  R.overviewLegend = function (record, kind, periodId) {
+    if (!record) return '<span class="legend-empty">移入图表查看行情明细</span>';
+    var time = O.formatTime(record.time, periodId);
+    if (kind === 'intraday') {
+      return legendItem('时间', time)
+        + legendItem('价', legendNumber(record.price))
+        + legendItem('均价', record.avgPrice == null ? '—' : Number(record.avgPrice).toFixed(2))
+        + legendItem('涨跌', O.formatSignedBpPercent(record.changeBp, 2), toneClass(record.tone))
+        + legendItem('量', O.formatCompact(record.volume), '', O.formatNumber(record.volume))
+        + legendItem('额', O.formatCompact(record.turnover), '', O.formatNumber(record.turnover));
+    }
+    return legendItem('时间', time)
+      + legendItem('开', legendNumber(record.open))
+      + legendItem('高', legendNumber(record.high))
+      + legendItem('低', legendNumber(record.low))
+      + legendItem('收', legendNumber(record.close))
+      + legendItem('涨跌幅', O.formatSignedBpPercent(record.changeBp, 2), toneClass(record.tone))
+      + legendItem('振幅', O.formatBpPercent(record.amplitudeBp, 2))
+      + legendItem('MA7', legendNumber(record.ma7), 'legend-ma7')
+      + legendItem('MA25', legendNumber(record.ma25), 'legend-ma25')
+      + legendItem('MA99', legendNumber(record.ma99), 'legend-ma99')
+      + legendItem('Vol', O.formatCompact(record.volume), '', O.formatNumber(record.volume));
+  };
+
+  R.overviewAssetRows = function (selector) {
+    if (selector.empty) {
+      return '<div class="asset-empty" role="status"><span class="asset-empty-mark" aria-hidden="true">'
+        + '<svg viewBox="0 0 24 24" width="22" height="22" fill="none">'
+        + '<circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="1.7"/>'
+        + '<path d="m15.5 15.5 4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'
+        + '</svg></span><strong>没有找到匹配资产</strong><span>' + esc(selector.emptyText) + '</span>'
+        + '<small>试试代码、名称，或清空筛选</small></div>';
+    }
+    var html = '';
+    for (var i = 0; i < selector.items.length; i++) html += renderAssetRow(selector.items[i]);
+    return html;
+  };
 
   function renderNewsItem(item) {
     var unread = !item.read;
@@ -367,16 +443,27 @@
     var account = model.account;
     var settlement = model.settlement;
     var chart = model.chart;
-    var economy = '';
+    var assetHeader = model.assetHeader;
+    var asset = assetHeader.identity;
     var i;
-    for (i = 0; i < model.economy.metrics.length; i++) {
-      var metric = model.economy.metrics[i];
-      economy += '<div class="economy-item">'
-        + '<div class="economy-line"><span>' + esc(metric.label) + '</span>'
-        + '<strong>' + esc(metric.valueText) + '</strong></div>'
-        + (metric.barPct == null ? ''
-          : '<span class="economy-track" aria-hidden="true"><i style="width:' + metric.barPct + '%"></i></span>')
-        + '</div>';
+    var j;
+
+    var economyGroups = '';
+    for (i = 0; i < model.economy.groups.length; i++) {
+      var group = model.economy.groups[i];
+      var groupMetrics = '';
+      for (j = 0; j < group.metrics.length; j++) {
+        var metric = group.metrics[j];
+        groupMetrics += '<div class="econ-metric tone-' + esc(metric.tone) + '">'
+          + '<div class="econ-metric-line"><span>' + esc(metric.label) + '</span>'
+          + '<strong>' + esc(metric.valueText) + '</strong></div>'
+          + (metric.barPct == null ? ''
+            : '<span class="econ-track" aria-hidden="true"><i style="width:' + metric.barPct + '%"></i></span>')
+          + '</div>';
+      }
+      economyGroups += '<div class="econ-group" data-econ-group="' + esc(group.id) + '">'
+        + '<div class="econ-group-title"><span>' + esc(group.label) + '</span><i aria-hidden="true"></i></div>'
+        + '<div class="econ-grid">' + groupMetrics + '</div></div>';
     }
 
     var selectorTabs = '';
@@ -387,16 +474,36 @@
         + ' aria-pressed="' + (selectorTab.active ? 'true' : 'false') + '">'
         + esc(selectorTab.label) + '</button>';
     }
-    var assetRows = '';
-    for (i = 0; i < model.selector.items.length; i++) assetRows += renderAssetRow(model.selector.items[i]);
+    var assetRows = R.overviewAssetRows(model.selector);
+    var selectorColumns = '';
+    for (i = 0; i < model.selector.columns.length; i++) {
+      var column = model.selector.columns[i];
+      selectorColumns += '<div class="asset-col is-' + column.key + '" role="columnheader"'
+        + ' aria-sort="' + column.ariaSort + '">'
+        + '<button type="button" class="asset-sort' + (column.active ? ' is-active' : '')
+        + '" data-ui-action="set-sort" data-sort-key="' + column.key + '"'
+        + ' aria-label="' + esc(column.ariaLabel) + '">'
+        + '<span>' + esc(column.label) + '</span><i aria-hidden="true">' + column.arrow + '</i>'
+        + '</button></div>';
+    }
 
-    var ranges = '';
-    for (i = 0; i < chart.ranges.length; i++) {
-      var range = chart.ranges[i];
-      ranges += '<button type="button" class="range-btn' + (range.active ? ' is-active' : '')
-        + '" data-ui-action="set-range" data-range="' + range.id + '"'
-        + ' aria-pressed="' + (range.active ? 'true' : 'false') + '">'
-        + esc(range.label) + '</button>';
+    var periodButtons = '';
+    for (i = 0; i < chart.periods.length; i++) {
+      var period = chart.periods[i];
+      periodButtons += '<button type="button" class="period-btn' + (period.active ? ' is-active' : '')
+        + '" data-ui-action="set-period" data-period="' + esc(period.id) + '"'
+        + ' aria-pressed="' + (period.active ? 'true' : 'false') + '">'
+        + esc(period.label) + '</button>';
+    }
+
+    var assetStats = '';
+    for (i = 0; i < assetHeader.stats.length; i++) {
+      var statItem = assetHeader.stats[i];
+      assetStats += '<div class="asset-stat">'
+        + '<span>' + esc(statItem.label) + '</span>'
+        + '<strong class="tone-' + esc(statItem.tone) + '"'
+        + (statItem.title ? ' title="' + esc(statItem.title) + '"' : '') + '>'
+        + esc(statItem.valueText) + '</strong></div>';
     }
 
     var newsItems = '';
@@ -422,8 +529,6 @@
       ? '<p class="settle-alert" role="status"><i aria-hidden="true">!</i>按当前收支，结算时现金可能不足以付息。</p>'
       : '';
 
-    var valueText = O.formatNumber(chart.selected.value);
-    var quoteChange = signedChange(chart.selected.changeBp);
     var chartEmpty = chart.empty
       ? '<div class="chart-empty"><span class="chart-empty-mark" aria-hidden="true">'
         + '<svg viewBox="0 0 84 36" width="84" height="36" fill="none">'
@@ -431,10 +536,13 @@
         + '<circle cx="80" cy="4" r="3" fill="currentColor"/></svg></span>'
         + '<strong>' + esc(chart.emptyTitle) + '</strong><span>' + esc(chart.emptyText) + '</span></div>'
       : '';
-    var legendText = chart.empty ? '尚无行情点' : chart.pointCount + ' 个行情点';
+    var legendHtml = R.overviewLegend(chart.latest, chart.kind, chart.period);
     var unreadPill = model.news.unreadCount > 0
       ? '<span class="news-unread">' + model.news.unreadCount + ' 条未读</span>'
       : '<span class="news-unread is-zero">已读</span>';
+    var quoteChange = signedChange(assetHeader.monthChange.bp);
+    var headSubtitle = (asset.sector ? asset.sector + ' · ' : '') + (asset.category || '');
+    var codeLabel = asset.code + (asset.ticker && asset.ticker !== asset.code ? ' · ' + asset.ticker : '');
 
     var settlementHtml = '<section class="terminal-panel settlement-panel" aria-labelledby="overview-settlement-title">'
       + '<div class="panel-heading"><div><span class="panel-kicker">SETTLEMENT</span>'
@@ -463,31 +571,43 @@
       + '<div class="panel-heading"><div><span class="panel-kicker">MACRO PULSE</span>'
       + '<h2 id="overview-economy-title">经济环境</h2></div>'
       + '<span class="panel-tag">' + esc(header.actName.replace(/^Act\s*\d+\s*·\s*/, '')) + '</span></div>'
-      + '<div class="economy-list">' + economy + '</div></section>';
+      + '<div class="economy-groups">' + economyGroups + '</div></section>';
 
     var chartHtml = '<section class="terminal-panel chart-panel" aria-labelledby="overview-chart-title">'
-      + '<header class="chart-head"><div class="chart-identity">'
-      + '<span class="panel-kicker">' + esc(chart.selected.subtitle) + '</span>'
-      + '<div class="chart-name-row"><h2 id="overview-chart-title">' + esc(chart.selected.name) + '</h2>'
-      + '<span class="chart-code">' + esc(chart.selected.code) + '</span></div>'
-      + '<div class="chart-quote"><strong>' + esc(valueText) + '</strong>'
-      + '<span class="quote-unit">' + esc(chart.selected.unit) + '</span>'
-      + '<span class="quote-change ' + toneClass(chart.selected.tone) + '">' + quoteChange + '</span>'
-      + '<span class="quote-caption">区间涨跌</span></div></div>'
-      + '<div class="range-group" role="group" aria-label="图表时间范围">' + ranges + '</div></header>'
+      + '<header class="asset-head">'
+      + '<div class="asset-head-main">' + renderAssetAvatar(asset, 'is-large')
+      + '<div class="asset-title-block"><div class="asset-code-line"><span>' + esc(codeLabel) + '</span>'
+      + '<em>' + esc(asset.sector) + '</em></div>'
+      + '<h2 id="overview-chart-title">' + esc(asset.name) + '</h2>'
+      + '<p class="asset-subtitle">' + esc(headSubtitle) + '</p></div></div>'
+      + '<div class="asset-head-quote"><div class="asset-price-line"><strong>' + esc(O.formatNumber(assetHeader.value)) + '</strong>'
+      + '<span class="quote-unit">' + esc(assetHeader.unit) + '</span></div>'
+      + '<div class="asset-head-change"><span class="quote-change ' + toneClass(assetHeader.monthChange.tone) + '">' + quoteChange + '</span>'
+      + '<span class="quote-caption">' + esc(assetHeader.monthLabel) + '涨跌</span></div></div></header>'
+      + '<div class="asset-stat-strip" aria-label="本月行情统计">' + assetStats + '</div>'
+      + '<div class="chart-toolbar"><div class="period-tabs" role="group" aria-label="时间周期">' + periodButtons + '</div>'
+      + '<span class="sim-badge" title="固定预热月与月度锚点的展示投影，不参与成交、估值、追保或存档"><i aria-hidden="true"></i>模拟行情</span></div>'
+      + '<div class="chart-legend" data-chart-legend aria-label="行情读数">' + legendHtml + '</div>'
       + '<div class="chart-stage' + (chart.empty ? ' is-empty' : '') + '">'
       + '<div id="overview-chart-slot" class="chart-slot"></div>'
-      + '<div class="chart-readout" data-chart-hover>移动十字线查看历史月度点位</div>'
+      + '<div class="axis-tag axis-time-tag" data-axis-time hidden></div>'
+      + '<div class="axis-tag axis-price-tag is-flat" data-axis-price hidden></div>'
       + chartEmpty + '</div>'
-      + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(chart.selected.name) + ' · 月度走势（含固定开局预热）</span>'
-      + '<span>' + esc(legendText) + '</span></footer></section>';
+      + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(asset.name) + ' · ' + esc(chart.periodLabel) + ' · 月线锚定</span>'
+      + '<span>' + esc(chart.count + ' 根行情') + '</span></footer></section>';
 
     var selectorHtml = '<section class="terminal-panel selector-panel" aria-labelledby="overview-selector-title">'
-      + '<div class="selector-top"><div class="panel-heading"><div><span class="panel-kicker">WATCHLIST</span>'
-      + '<h2 id="overview-selector-title">行情选择</h2></div></div>'
+      + '<div class="selector-top"><div class="panel-heading"><div><span class="panel-kicker">MARKETS</span>'
+      + '<h2 id="overview-selector-title">行情列表</h2></div></div>'
       + '<div class="selector-tabs" role="group" aria-label="资产类别">' + selectorTabs + '</div></div>'
-      + '<div class="asset-list-head" aria-hidden="true"><span>名称</span><span>最新</span><span>本月</span></div>'
-      + '<div class="asset-list" role="list" aria-label="可切换行情的资产">' + assetRows + '</div></section>';
+      + '<div class="asset-tools"><label class="asset-search' + (model.selector.hasQuery ? ' has-query' : '') + '">'
+      + '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.2" stroke="currentColor" stroke-width="1.5"/><path d="m12.5 12.5 3.7 3.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
+      + '<input type="search" data-asset-search value="' + esc(model.selector.query) + '" placeholder="搜索代码 / 名称" autocomplete="off" spellcheck="false" aria-label="筛选当前资产列表">'
+      + '<button type="button" class="asset-search-clear" data-ui-action="clear-query" aria-label="清空搜索"'
+      + (model.selector.hasQuery ? '' : ' hidden') + '>×</button></label>'
+      + '<span class="asset-result-count" data-asset-count>' + esc(model.selector.summary) + '</span></div>'
+      + '<div class="asset-list-head" role="row">' + selectorColumns + '</div>'
+      + '<div class="asset-list" role="list" data-asset-list aria-label="可切换行情的资产">' + assetRows + '</div></section>';
 
     var newsHtml = '<section class="terminal-panel news-panel" aria-labelledby="overview-news-title">'
       + '<div class="news-head"><div class="panel-heading"><div><span class="panel-kicker">NEWSWIRE</span>'
@@ -499,7 +619,7 @@
       + renderTopbar(state, 'overview', true)
       + renderNotice(notice)
       + '<div class="terminal-main">'
-      + '<aside class="terminal-left" aria-label="结算与经济环境">' + settlementHtml + economyHtml + '</aside>'
+      + '<aside class="terminal-left" aria-label="结算与宏观经济">' + settlementHtml + economyHtml + '</aside>'
       + '<div class="terminal-center">' + chartHtml + '</div>'
       + '<aside class="terminal-right" aria-label="行情与消息">' + selectorHtml + newsHtml + '</aside>'
       + '</div>'

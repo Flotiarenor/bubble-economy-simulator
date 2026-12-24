@@ -1,34 +1,32 @@
 (function (G) {
   'use strict';
 
-  var B = G.balance;
-  var S = G.state;
-  var sim = G.sim;
-  // Read-only fixed market feed (marketFixedData.js + marketData.js load
-  // before this file). The overview uses its monthly summary so the fixed
-  // 1984-12 prologue and the settled monthly history share one timeline.
-  var MD = G.marketData;
+  // The overview is a pure view-model builder. Game.overviewSource is the only
+  // read boundary: replacing that adapter (for the new engine) requires no
+  // changes here, in render.js or in the chart layer.
+  var SRC = G.overviewSource;
   var O = {};
 
-  var RANGE_DEFS = [
-    { id: '6m', label: '6M', months: 6 },
-    { id: '12m', label: '12M', months: 12 },
-    { id: 'all', label: '全部', months: 0 }
-  ];
   var ASSET_TABS = [
     { id: 'stocks', label: '股票' },
     { id: 'land', label: '地产' }
   ];
-  var LAND_INDEX = 'land-index';
-  var STOCK_INDEX = 'index';
+  var SORT_COLUMNS = [
+    { key: 'name', label: '名称' },
+    { key: 'price', label: '最新' },
+    { key: 'change', label: '本月' }
+  ];
+  var DEFAULT_PERIOD = '15m';
+  // Number of most-recent bars shown in the initial viewport. The full dataset
+  // remains loaded on the series; this only controls the readable zoom window.
+  var VISIBLE_BARS = {
+    minute: 0, '1s': 120, '15m': 96, '1h': 96, '4h': 0, '1d': 110, '1w': 0
+  };
 
-  O.RANGES = RANGE_DEFS.slice();
   O.ASSET_TABS = ASSET_TABS.slice();
-  O.STOCK_INDEX = STOCK_INDEX;
-  O.LAND_INDEX = LAND_INDEX;
 
   // ---------------------------------------------------------------------------
-  // Formatting / small read-only helpers
+  // Formatting helpers (pure)
   // ---------------------------------------------------------------------------
 
   function numberWithCommas(value) {
@@ -37,6 +35,17 @@
     var parts = String(Math.abs(value)).split('.');
     parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     return sign + parts.join('.');
+  }
+
+  function compactNumber(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+    var abs = Math.abs(value);
+    var sign = value < 0 ? '-' : '';
+    if (abs >= 1e12) return sign + (abs / 1e12).toFixed(2) + 'T';
+    if (abs >= 1e9) return sign + (abs / 1e9).toFixed(2) + 'B';
+    if (abs >= 1e6) return sign + (abs / 1e6).toFixed(2) + 'M';
+    if (abs >= 1e3) return sign + (abs / 1e3).toFixed(2) + 'K';
+    return numberWithCommas(value);
   }
 
   function bpPercent(valueBp, digits) {
@@ -52,159 +61,80 @@
     return text;
   }
 
+  function signedNumber(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+    if (value > 0) return '+' + numberWithCommas(value);
+    return numberWithCommas(value);
+  }
+
   function bpTone(valueBp) {
     if (typeof valueBp !== 'number' || !Number.isFinite(valueBp) || valueBp === 0) return 'flat';
     return valueBp > 0 ? 'up' : 'down';
   }
 
+  function round2(value) {
+    return Math.round(value * 100) / 100;
+  }
+
+  function pad2(value) {
+    return value < 10 ? '0' + value : '' + value;
+  }
+
+  O.formatTime = function (time, periodId) {
+    if (typeof time === 'string') return time;
+    if (time && typeof time === 'object' && typeof time.year === 'number') {
+      return time.year + '-' + pad2(time.month || 1) + '-' + pad2(time.day || 1);
+    }
+    if (typeof time === 'number') {
+      var d = new Date(time * 1000);
+      var date = d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+      var hm = pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes());
+      if (periodId === '1s') return hm + ':' + pad2(d.getUTCSeconds());
+      if (periodId === 'minute') return hm;
+      return date + ' ' + hm;
+    }
+    return '';
+  };
+
   O.formatNumber = numberWithCommas;
+  O.formatCompact = compactNumber;
   O.formatBpPercent = bpPercent;
   O.formatSignedBpPercent = signedBpPercent;
+  O.formatSignedNumber = signedNumber;
   O.bpTone = bpTone;
 
   // ---------------------------------------------------------------------------
-  // Asset catalogue + series providers. Providers are pure: state + asset -> points.
-  // Future day-K / per-parcel feeds can register without touching render.js.
+  // Read-only asset catalogue through Game.overviewSource
   // ---------------------------------------------------------------------------
 
-  var SERIES_PROVIDERS = {};
-
-  O.registerSeriesProvider = function (kind, provider) {
-    if (typeof kind !== 'string' || !kind) throw new Error('overview: series kind is required');
-    if (typeof provider !== 'function') throw new Error('overview: series provider must be a function');
-    SERIES_PROVIDERS[kind] = provider;
-  };
-
-  function findStock(state, id) {
-    for (var i = 0; i < state.stocks.length; i++) {
-      if (state.stocks[i].id === id) return state.stocks[i];
-    }
-    return null;
-  }
-
   O.resolveAsset = function (state, key) {
-    if (!state) return null;
-    if (key === STOCK_INDEX) {
-      return {
-        key: STOCK_INDEX,
-        kind: 'stockIndex',
-        group: 'stocks',
-        code: 'INDEX',
-        id: 'INDEX',
-        name: '股票综合指数',
-        subtitle: '游戏内股票综合指数',
-        unit: '点'
-      };
-    }
-    if (key === LAND_INDEX) {
-      return {
-        key: LAND_INDEX,
-        kind: 'landIndex',
-        group: 'land',
-        code: 'LAND',
-        id: 'LAND',
-        name: '地价指数',
-        subtitle: '游戏内地价综合指数',
-        unit: '点'
-      };
-    }
-    if (typeof key !== 'string' || !G.assets || !G.assets.has(key)) return null;
-    var def = G.assets.get(key);
-    if (def && def.type === 'stock') {
-      var stock = findStock(state, def.id);
-      if (!stock) return null;
-      return {
-        key: def.id,
-        kind: 'stock',
-        group: 'stocks',
-        code: def.id,
-        id: def.id,
-        ticker: def.ticker,
-        name: def.name,
-        subtitle: def.id + ' · ' + def.ticker,
-        unit: '万元/股'
-      };
-    }
-    if (def && def.type === 'land') {
-      var parcel = state.land && state.land.parcels ? state.land.parcels[def.id] : null;
-      if (!parcel) return null;
-      return {
-        key: def.id,
-        kind: 'land',
-        group: 'land',
-        code: def.id,
-        id: def.id,
-        name: def.name,
-        subtitle: def.id + ' · ' + def.kind + ' · 市价',
-        unit: '万元'
-      };
-    }
-    return null;
+    return SRC.getAsset(state, key);
   };
 
   O.hasAsset = function (state, key) {
-    return !!O.resolveAsset(state, key);
+    return !!SRC.getAsset(state, key);
   };
 
   O.groupOf = function (state, key) {
-    var asset = O.resolveAsset(state, key);
+    var asset = SRC.getAsset(state, key);
     return asset ? asset.group : null;
   };
 
-  function landIndexAt(state, rows) {
-    var value = 10000;
-    for (var i = 0; i < rows.length; i++) {
-      value = Math.round(value * (10000 + rows[i].g) / 10000);
-    }
-    return value;
-  }
-
-  // Monthly line for any asset from the fixed market feed:
-  //   [prologue open @ first prologue trading day,
-  //    prologue close @ last prologue trading day,   (= the t = 0 open price)
-  //    settled month closes @ row.time, ...]
-  // The prologue is a fixed opening context; it never replaces or rewrites a
-  // settled monthly point. Parcels use the same feed's explicitly projected
-  // monthly closes (the engine records no per-parcel monthly history).
-  function monthlyLineSeries(state, assetKey) {
-    if (!MD || typeof MD.getMonthly !== 'function') return [];
-    var monthly = MD.getMonthly(state, assetKey);
-    if (!monthly.available) return [];
-    var points = [];
-    var pro = monthly.prologue;
-    if (pro && pro.available) {
-      points.push({ time: pro.firstDate, value: pro.open });
-      points.push({ time: pro.lastDate, value: pro.close });
-    }
-    for (var i = 0; i < monthly.bars.length; i++) {
-      var bar = monthly.bars[i];
-      if (bar.prologue) continue;
-      points.push({ time: bar.time, value: bar.close });
-    }
-    return points;
-  }
-
-  function anyAssetSeries(state, asset) {
-    return monthlyLineSeries(state, asset.key);
-  }
-
-  O.registerSeriesProvider('stockIndex', anyAssetSeries);
-  O.registerSeriesProvider('stock', anyAssetSeries);
-  O.registerSeriesProvider('landIndex', anyAssetSeries);
-  // Parcels: fixed 1984-12 prologue at t = 0, then the feed's projected
-  // monthly chain (back-derived from the current market value and settled g).
-  O.registerSeriesProvider('land', anyAssetSeries);
-
-  O.getSeries = function (state, assetKey) {
-    var asset = O.resolveAsset(state, assetKey);
-    if (!asset) return [];
-    var provider = SERIES_PROVIDERS[asset.kind];
-    if (!provider) return [];
-    var points = provider(state, asset) || [];
-    return points.map(function (point) {
-      return { time: point.time, value: point.value };
-    });
+  O.getPeriods = function () {
+    return SRC.getPeriods();
   };
+
+  O.getSeries = function (state, assetKey, periodId) {
+    return SRC.getSeries(state, assetKey, periodId);
+  };
+
+  O.buildAccount = function (state) {
+    return SRC.getAccount(state);
+  };
+
+  function findGroupAssets(state, group) {
+    return SRC.getAssets(state).filter(function (asset) { return asset.group === group; });
+  }
 
   // ---------------------------------------------------------------------------
   // UI state: presentation-only, never written into game state or save files.
@@ -212,18 +142,22 @@
 
   O.defaultUi = function () {
     return {
-      selectedAsset: STOCK_INDEX,
+      selectedAsset: 'index',
       selectorTab: 'stocks',
-      range: 'all',
+      period: DEFAULT_PERIOD,
+      query: '',
+      sortKey: 'name',
+      sortDir: 'asc',
       newsExpanded: false
     };
   };
 
-  function normalizeRange(range) {
-    for (var i = 0; i < RANGE_DEFS.length; i++) {
-      if (RANGE_DEFS[i].id === range) return range;
+  function normalizePeriod(period) {
+    var periods = SRC.getPeriods();
+    for (var i = 0; i < periods.length; i++) {
+      if (periods[i].id === period) return period;
     }
-    return 'all';
+    return DEFAULT_PERIOD;
   }
 
   O.normalizeUi = function (ui, state) {
@@ -231,291 +165,334 @@
     var out = {
       selectedAsset: ui.selectedAsset,
       selectorTab: ui.selectorTab === 'land' ? 'land' : 'stocks',
-      range: normalizeRange(ui.range),
+      period: normalizePeriod(ui.period),
+      query: typeof ui.query === 'string' ? ui.query.slice(0, 80) : '',
+      sortKey: 'name',
+      sortDir: ui.sortDir === 'desc' ? 'desc' : 'asc',
       newsExpanded: ui.newsExpanded === true
     };
+    for (var i = 0; i < SORT_COLUMNS.length; i++) {
+      if (SORT_COLUMNS[i].key === ui.sortKey) out.sortKey = ui.sortKey;
+    }
     if (!O.hasAsset(state, out.selectedAsset)) {
-      out.selectedAsset = out.selectorTab === 'land' ? LAND_INDEX : STOCK_INDEX;
+      out.selectedAsset = out.selectorTab === 'land' ? 'land-index' : 'index';
     }
     out.selectorTab = O.groupOf(state, out.selectedAsset) || 'stocks';
     return out;
   };
 
-  function rangeMonths(range) {
-    for (var i = 0; i < RANGE_DEFS.length; i++) {
-      if (RANGE_DEFS[i].id === range) return RANGE_DEFS[i].months;
-    }
-    return 0;
-  }
-
-  function sliceRange(points, range) {
-    var months = rangeMonths(range);
-    if (!months || points.length <= months) return points;
-    return points.slice(points.length - months);
-  }
-
-  function changeBp(points) {
-    if (points.length < 2) return null;
-    var first = points[0].value;
-    var last = points[points.length - 1].value;
-    if (!Number.isFinite(first) || !Number.isFinite(last) || first === 0) return null;
-    return Math.round((last - first) * 10000 / first);
-  }
-
-  function historyLast(state) {
-    return state.lastTurn || null;
-  }
-
-  function stockMonthlyBp(state, id) {
-    var last = historyLast(state);
-    var candle = last && last.stockCandles ? last.stockCandles[id] : null;
-    if (!candle || !candle.open) return null;
-    return Math.round((candle.close - candle.open) * 10000 / candle.open);
-  }
-
-  function assetValue(state, assetKey) {
-    var asset = O.resolveAsset(state, assetKey);
-    if (!asset) return null;
-    if (asset.kind === 'stockIndex') return state.market.indexLevel;
-    if (asset.kind === 'landIndex') return landIndexAt(state, state.history || []);
-    if (asset.kind === 'stock') {
-      var stock = findStock(state, asset.id);
-      return stock ? stock.price : null;
-    }
-    if (asset.kind === 'land') {
-      var parcel = state.land.parcels[asset.id];
-      return parcel ? parcel.marketValue : null;
-    }
-    return null;
-  }
-
-  function monthlyChangeForAsset(state, assetKey) {
-    var asset = O.resolveAsset(state, assetKey);
-    if (!asset) return null;
-    var last = historyLast(state);
-    // Before the first settlement the only month is the fixed 1984-12
-    // prologue: its own month change is the "本月涨跌" of every asset.
-    if (!last) {
-      var pro = MD ? MD.getPrologue(state, assetKey) : null;
-      return pro && pro.available ? pro.changeBp : null;
-    }
-    if (asset.kind === 'stockIndex') return last.indexG;
-    if (asset.kind === 'landIndex') return last.g;
-    if (asset.kind === 'stock') return stockMonthlyBp(state, asset.id);
-    // Once a real month is settled, per-parcel real monthly change is still
-    // not recorded; keep the row neutral instead of presenting the projected
-    // chain as an official monthly change.
-    return null;
-  }
-
-  function roundOf(state) {
-    return state.env && state.env.round
-      ? state.env.round
-      : Math.min(state.t + 1, B.TURNS_MAX);
-  }
-
-  function statusOf(state) {
-    if (state.over) {
-      return {
-        key: state.flags.survived ? 'survived' : 'bankrupt',
-        label: state.flags.survived ? '终局' : '已破产'
-      };
-    }
-    if (state.flags.interestShort) return { key: 'paused', label: '付息待决' };
-    return { key: 'running', label: '进行中' };
-  }
-
   // ---------------------------------------------------------------------------
-  // Read-only view model
+  // Watchlist: tab-scoped search + sortable columns
   // ---------------------------------------------------------------------------
 
   function buildSelectorItems(state, ui) {
-    var items = [];
-    var stocks = state.stocks || [];
-    var i;
-    if (ui.selectorTab === 'stocks') {
-      items.push({
-        key: STOCK_INDEX,
-        group: 'stocks',
-        code: 'INDEX',
-        name: '股票综合指数',
-        price: state.market.indexLevel,
-        changeBp: monthlyChangeForAsset(state, STOCK_INDEX),
-        tone: bpTone(monthlyChangeForAsset(state, STOCK_INDEX)),
-        selected: ui.selectedAsset === STOCK_INDEX
+    var assets = findGroupAssets(state, ui.selectorTab);
+    var order = 0;
+    var rows = [];
+    for (var i = 0; i < assets.length; i++) {
+      var asset = assets[i];
+      var summary = SRC.getAssetSummary(state, asset.key);
+      if (!summary) continue;
+      rows.push({
+        rowOrder: order++,
+        key: asset.key,
+        group: asset.group,
+        code: asset.code,
+        ticker: asset.ticker || '',
+        name: asset.name,
+        sector: asset.sector,
+        category: asset.category,
+        sectorTone: asset.sectorTone,
+        avatar: asset.avatar,
+        price: summary.current,
+        unit: summary.unit,
+        changeBp: summary.month.officialChangeBp,
+        tone: bpTone(summary.month.officialChangeBp),
+        selected: ui.selectedAsset === asset.key
       });
-      for (i = 0; i < stocks.length; i++) {
-        var stock = stocks[i];
-        var def = G.assets.get(stock.id) || {};
-        // At t = 0 this is the fixed prologue-month change; after a real
-        // settlement it is the settled monthly change (stockMonthlyBp).
-        var change = monthlyChangeForAsset(state, stock.id);
-        items.push({
-          key: stock.id,
-          group: 'stocks',
-          code: stock.id,
-          name: def.name || stock.ticker || stock.id,
-          price: stock.price,
-          changeBp: change,
-          tone: bpTone(change),
-          selected: ui.selectedAsset === stock.id
-        });
-      }
-      return items;
     }
 
-    items.push({
-      key: LAND_INDEX,
-      group: 'land',
-      code: 'LAND',
-      name: '地价指数',
-      price: landIndexAt(state, state.history || []),
-      changeBp: monthlyChangeForAsset(state, LAND_INDEX),
-      tone: bpTone(monthlyChangeForAsset(state, LAND_INDEX)),
-      selected: ui.selectedAsset === LAND_INDEX
+    var totalInTab = rows.length;
+    var query = ui.query.trim().toLowerCase();
+    var filtered = rows.filter(function (row) {
+      if (!query) return true;
+      return row.code.toLowerCase().indexOf(query) >= 0
+        || row.name.toLowerCase().indexOf(query) >= 0
+        || (row.ticker && row.ticker.toLowerCase() === query);
     });
-    var parcels = G.land ? G.land.list(state) : [];
-    for (i = 0; i < parcels.length; i++) {
-      var parcel = parcels[i];
-      var parcelChange = monthlyChangeForAsset(state, parcel.id);
-      items.push({
-        key: parcel.id,
-        group: 'land',
-        code: parcel.id,
-        name: parcel.name,
-        price: parcel.marketValue,
-        changeBp: parcelChange,
-        tone: bpTone(parcelChange),
-        selected: ui.selectedAsset === parcel.id
-      });
-    }
-    return items;
+
+    var sortKey = ui.sortKey;
+    var sortDir = ui.sortDir;
+    filtered.sort(function (a, b) {
+      var av = sortKey === 'name' ? a.name : (sortKey === 'price' ? a.price : a.changeBp);
+      var bv = sortKey === 'name' ? b.name : (sortKey === 'price' ? b.price : b.changeBp);
+      var aNull = av == null;
+      var bNull = bv == null;
+      if (aNull && bNull) return a.rowOrder - b.rowOrder;
+      if (aNull) return 1;
+      if (bNull) return -1;
+      var cmp;
+      if (sortKey === 'name') cmp = a.name.localeCompare(b.name, 'zh-CN');
+      else cmp = av - bv;
+      if (cmp === 0) return a.rowOrder - b.rowOrder;
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+
+    var items = filtered.map(function (row) {
+      var out = {};
+      for (var key in row) {
+        if (Object.prototype.hasOwnProperty.call(row, key) && key !== 'rowOrder') out[key] = row[key];
+      }
+      return out;
+    });
+
+    var columns = SORT_COLUMNS.map(function (col) {
+      var active = col.key === sortKey;
+      return {
+        key: col.key,
+        label: col.label,
+        active: active,
+        dir: active ? sortDir : null,
+        arrow: active ? (sortDir === 'asc' ? '↑' : '↓') : '↕',
+        ariaSort: active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none',
+        ariaLabel: active
+          ? '按' + col.label + '排序，当前' + (sortDir === 'asc' ? '升序' : '降序')
+          : '按' + col.label + '排序'
+      };
+    });
+
+    return {
+      assets: assets,
+      items: items,
+      totalInTab: totalInTab,
+      matched: items.length,
+      query: ui.query,
+      hasQuery: query.length > 0,
+      empty: items.length === 0,
+      emptyText: query ? '没有匹配“' + ui.query.trim() + '”的资产' : '暂无可展示资产',
+      sortKey: sortKey,
+      sortDir: sortDir,
+      columns: columns,
+      summary: query
+        ? '显示 ' + items.length + ' / ' + totalInTab + ' 项'
+        : '共 ' + totalInTab + ' 项'
+    };
   }
 
   function buildTicker(state, ui) {
-    var items = [];
-    function add(key, label) {
-      var change = monthlyChangeForAsset(state, key);
-      items.push({
-        key: key,
-        label: label,
-        value: assetValue(state, key),
-        changeBp: change,
-        tone: bpTone(change),
-        selected: ui.selectedAsset === key
+    return SRC.getTicker(state).map(function (item) {
+      return {
+        key: item.key,
+        code: item.code,
+        ticker: item.ticker,
+        name: item.name,
+        label: item.code,
+        title: item.code + ' · ' + item.name,
+        value: item.value,
+        unit: item.unit,
+        changeBp: item.changeBp,
+        tone: item.tone,
+        selected: ui.selectedAsset === item.key
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chart terminal data: candles/intraday, MA7/25/99, volume, hover records
+  // ---------------------------------------------------------------------------
+
+  function buildChartRecords(raw, indicators, stats) {
+    var records = [];
+    var i;
+    if (raw.kind === 'intraday') {
+      var points = raw.points || [];
+      var prevClose = stats.available && typeof stats.previousClose === 'number'
+        ? stats.previousClose : (points[0] ? points[0].open : null);
+      for (i = 0; i < points.length; i++) {
+        var p = points[i];
+        var base = prevClose || p.open || p.price;
+        var ch = base ? Math.round((p.price - base) * 10000 / base) : 0;
+        records.push({
+          time: p.time,
+          price: p.price,
+          avgPrice: p.avgPrice,
+          open: p.open,
+          high: p.high,
+          low: p.low,
+          volume: p.volume,
+          turnover: p.turnover,
+          change: p.price - base,
+          changeBp: ch,
+          tone: bpTone(ch),
+          volumeTone: p.price >= p.open ? 'up' : 'down'
+        });
+      }
+      return records;
+    }
+
+    var bars = raw.bars || [];
+    var ma = indicators && indicators.available ? indicators.ma : null;
+    for (i = 0; i < bars.length; i++) {
+      var b = bars[i];
+      var prev = i > 0 ? bars[i - 1].close : b.open;
+      var denom = prev || b.open;
+      var change = b.close - prev;
+      var changeBp = denom ? Math.round(change * 10000 / denom) : 0;
+      var amplitudeBp = denom ? Math.round((b.high - b.low) * 10000 / denom) : 0;
+      var m7 = ma && ma.ma7 ? ma.ma7[i] : null;
+      var m25 = ma && ma.ma25 ? ma.ma25[i] : null;
+      var m99 = ma && ma.ma99 ? ma.ma99[i] : null;
+      records.push({
+        time: b.time,
+        open: b.open,
+        high: b.high,
+        low: b.low,
+        close: b.close,
+        volume: b.volume,
+        turnover: b.turnover,
+        change: change,
+        changeBp: changeBp,
+        amplitudeBp: amplitudeBp,
+        ma7: m7 ? m7.value : null,
+        ma25: m25 ? m25.value : null,
+        ma99: m99 ? m99.value : null,
+        tone: bpTone(changeBp),
+        volumeTone: b.close >= b.open ? 'up' : 'down'
       });
     }
-    add(STOCK_INDEX, '综合指数');
-    for (var i = 0; i < state.stocks.length; i++) {
-      var stock = state.stocks[i];
-      var def = G.assets.get(stock.id) || {};
-      add(stock.id, stock.id + ' ' + (def.name || stock.ticker || ''));
-    }
-    add(LAND_INDEX, '地价指数');
-    var parcels = G.land ? G.land.list(state) : [];
-    for (var j = 0; j < parcels.length; j++) add(parcels[j].id, parcels[j].id + ' ' + parcels[j].name);
-    return items;
+    return records;
   }
 
-  function buildChart(state, ui) {
-    var asset = O.resolveAsset(state, ui.selectedAsset);
-    var allPoints = O.getSeries(state, asset.key);
-    var points = sliceRange(allPoints, ui.range);
-    var value = assetValue(state, asset.key);
-    var rangeChange = changeBp(points);
-    var empty = points.length === 0;
-    var emptyTitle = '';
-    var emptyText = '';
-    if (empty) {
-      // Valid states always have at least the fixed 1984-12 prologue, so this
-      // is only a defensive fallback (e.g. an unavailable state).
-      emptyTitle = '暂无行情数据';
-      emptyText = '当前没有可展示的月度走势。';
-    }
+  function assetIdentity(asset) {
     return {
-      selected: {
-        key: asset.key,
-        kind: asset.kind,
-        group: asset.group,
-        code: asset.code,
-        name: asset.name,
-        subtitle: asset.subtitle,
-        unit: asset.unit,
-        value: value,
-        changeBp: rangeChange,
-        tone: bpTone(rangeChange)
+      key: asset.key,
+      kind: asset.kind,
+      group: asset.group,
+      code: asset.code,
+      ticker: asset.ticker || '',
+      name: asset.name,
+      subtitle: asset.subtitle,
+      sector: asset.sector,
+      category: asset.category,
+      sectorTone: asset.sectorTone,
+      avatar: asset.avatar,
+      unit: asset.unit
+    };
+  }
+
+  function buildAssetHeader(state, asset) {
+    var summary = SRC.getAssetSummary(state, asset.key);
+    var month = summary.month;
+    var changeText = month.changeBp == null
+      ? '—'
+      : signedNumber(month.change) + ' (' + signedBpPercent(month.changeBp, 2) + ')';
+    return {
+      identity: assetIdentity(asset),
+      value: summary.current,
+      unit: summary.unit,
+      monthLabel: month.label,
+      monthChange: {
+        amount: month.change,
+        bp: month.changeBp,
+        tone: bpTone(month.changeBp),
+        text: changeText
       },
-      range: ui.range,
-      ranges: RANGE_DEFS.map(function (range) {
-        return { id: range.id, label: range.label, active: range.id === ui.range };
-      }),
-      series: points,
-      empty: empty,
-      emptyTitle: emptyTitle,
-      emptyText: emptyText,
-      pointCount: points.length,
-      signature: [asset.key, ui.range, state.t, points.length, value,
-        empty ? emptyTitle : points[points.length - 1].value].join('|')
-    };
-  }
-
-  function buildSettlement(state) {
-    var m = state.metrics;
-    var income = m.monthlyIncome;
-    var interest = m.interestDue;
-    var operatingCash = state.cash + income - interest;
-    var shortDebtDue = Math.round(state.debt.total * state.debt.shortRatioBp / 10000);
-    var canSettle = !state.over && !state.flags.interestShort && state.t < B.TURNS_MAX;
-    return {
-      rent: m.rent,
-      dividend: m.dividend,
-      income: income,
-      interestDue: interest,
-      shortDebtDue: shortDebtDue,
-      currentCash: state.cash,
-      operatingCash: operatingCash,
-      cashShort: operatingCash < 0,
-      canSettle: canSettle,
-      buttonLabel: '结算下一回合',
-      note: '经营后现金未计入短债强制偿还与追保卖出'
-    };
-  }
-
-  function buildEconomy(state) {
-    var env = state.env;
-    function bar(value, max) {
-      if (typeof value !== 'number' || !Number.isFinite(value) || !max) return null;
-      return Math.max(0, Math.min(100, Math.round(value * 100 / max)));
-    }
-    return {
-      metrics: [
-        { key: 'rate', label: '月利率', valueText: bpPercent(env.rateBp, 1), barPct: null },
-        { key: 'newShort', label: '新增借款短债', valueText: bpPercent(env.newBorrowShortBp, 1), barPct: bar(env.newBorrowShortBp, 10000) },
-        { key: 'ltvLimit', label: '抵押率上限', valueText: bpPercent(env.collateralRatioBp, 1), barPct: bar(env.collateralRatioBp, 10000) },
-        { key: 'appraisal', label: '银行鉴定系数', valueText: bpPercent(env.apprFactorBp, 1), barPct: null },
-        { key: 'depth', label: '市场深度', valueText: numberWithCommas(env.marketDepth), barPct: bar(env.marketDepth, 10000) },
-        { key: 'heat', label: '市场热度', valueText: numberWithCommas(state.market.heat), barPct: bar(state.market.heat, B.heatCap) },
-        { key: 'gauge', label: '收购压力', valueText: numberWithCommas(state.flags.acquisitionGauge), barPct: bar(state.flags.acquisitionGauge, B.gaugeCap) }
+      stats: [
+        { key: 'change', label: '本月涨跌', valueText: changeText, tone: bpTone(month.changeBp), title: '本月开收盘口径' },
+        { key: 'high', label: '本月最高', valueText: month.high == null ? '—' : numberWithCommas(month.high), tone: 'neutral' },
+        { key: 'low', label: '本月最低', valueText: month.low == null ? '—' : numberWithCommas(month.low), tone: 'neutral' },
+        { key: 'volume', label: '本月成交量', valueText: compactNumber(month.volume), title: numberWithCommas(month.volume), tone: 'neutral' },
+        { key: 'turnover', label: '本月成交额', valueText: compactNumber(month.turnover), title: numberWithCommas(month.turnover), tone: 'neutral' }
       ]
     };
   }
 
-  function buildAccount(state) {
-    var m = state.metrics;
+  function buildChart(state, ui) {
+    var asset = SRC.getAsset(state, ui.selectedAsset);
+    var raw = SRC.getSeries(state, asset.key, ui.period);
+    var indicators = SRC.getIndicators(state, asset.key, ui.period);
+    var stats = SRC.getStats(state, asset.key, ui.period);
+    var records = buildChartRecords(raw, indicators, stats);
+    var periods = SRC.getPeriods();
+    var activePeriod = null;
+    var periodButtons = periods.map(function (p) {
+      var active = p.id === ui.period;
+      if (active) activePeriod = p;
+      return { id: p.id, label: p.label, kind: p.kind, active: active };
+    });
+    var latest = records.length ? records[records.length - 1] : null;
+    var empty = !raw.available || !records.length;
     return {
-      equity: m.equity,
-      cash: state.cash,
-      debt: state.debt.total,
-      availableBorrow: m.availableBorrow,
-      ltvBp: m.ltvBp,
-      ltvLimitBp: m.ltvLimitBp
+      selected: assetIdentity(asset),
+      assetValue: stats.available ? stats.current : null,
+      unit: asset.unit,
+      period: ui.period,
+      periodLabel: activePeriod ? activePeriod.label : ui.period,
+      kind: raw.kind,
+      periods: periodButtons,
+      records: records,
+      latest: latest,
+      indicators: indicators,
+      stats: stats,
+      raw: raw,
+      empty: empty,
+      emptyTitle: empty ? '暂无行情数据' : '',
+      emptyText: empty ? '当前周期没有可展示的行情，请切换周期或资产。' : '',
+      count: records.length,
+      visibleCount: VISIBLE_BARS[ui.period] || 0,
+      projected: raw.projected === true,
+      includesPrologue: raw.includesPrologue === true,
+      settledMonths: raw.settledMonths,
+      sourceNote: '模拟行情 · 固定预热月 + 月线锚点投影',
+      signature: [
+        asset.key, ui.period, state.t, records.length,
+        latest ? (latest.close != null ? latest.close : latest.price) : ''
+      ].join('|')
     };
   }
-  O.buildAccount = buildAccount;
+
+  // ---------------------------------------------------------------------------
+  // Economic panel: grouped real view data
+  // ---------------------------------------------------------------------------
+
+  function economicMetric(metric) {
+    var valueText;
+    if (metric.raw == null) {
+      valueText = metric.emptyText || '—';
+    } else if (metric.format === 'bp') {
+      valueText = bpPercent(metric.raw, metric.digits);
+    } else if (metric.format === 'signedBp') {
+      valueText = signedBpPercent(metric.raw, metric.digits);
+    } else {
+      valueText = numberWithCommas(metric.raw);
+    }
+    return {
+      key: metric.key,
+      label: metric.label,
+      valueText: valueText,
+      barPct: metric.barPct,
+      tone: metric.tone || 'neutral'
+    };
+  }
+
+  function buildEconomy(state) {
+    return {
+      groups: SRC.getEconomic(state).map(function (group) {
+        return {
+          id: group.id,
+          label: group.label,
+          metrics: group.metrics.map(economicMetric)
+        };
+      })
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // News / final model
+  // ---------------------------------------------------------------------------
 
   function buildNews(state, ui) {
-    var list = G.news && G.news.list ? G.news.list(state) : [];
-    var sorted = list.slice().sort(function (a, b) {
+    var sorted = SRC.getNews(state).slice().sort(function (a, b) {
       if (b.at !== a.at) return b.at - a.at;
       return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
     });
@@ -532,9 +509,8 @@
     var unreadCount = 0;
     for (var i = 0; i < items.length; i++) if (!items[i].read) unreadCount += 1;
     var expanded = ui.newsExpanded === true;
-    var visible = expanded ? items : items.slice(0, 3);
     return {
-      items: visible,
+      items: expanded ? items : items.slice(0, 3),
       total: items.length,
       unreadCount: unreadCount,
       expanded: expanded,
@@ -545,34 +521,33 @@
     };
   }
 
-  function buildHeader(state) {
-    var round = roundOf(state);
-    return {
-      round: round,
-      turns: B.TURNS_MAX,
-      monthLabel: S.roundLabel(round),
-      actName: B.act(round).name,
-      status: statusOf(state),
-      historyCount: state.history.length
-    };
-  }
-
   O.buildModel = function (state, ui) {
     if (!state || !state.metrics || !state.env) throw new Error('overview: invalid state');
     var normalized = O.normalizeUi(ui, state);
-    var selectorItems = buildSelectorItems(state, normalized);
-    var header = buildHeader(state);
+    var asset = SRC.getAsset(state, normalized.selectedAsset);
+    var selector = buildSelectorItems(state, normalized);
     return {
-      header: header,
-      account: buildAccount(state),
-      settlement: buildSettlement(state),
+      header: SRC.getHeader(state),
+      account: SRC.getAccount(state),
+      settlement: SRC.getSettlement(state),
       economy: buildEconomy(state),
+      assetHeader: buildAssetHeader(state, asset),
       selector: {
         tabs: ASSET_TABS.map(function (tab) {
           return { id: tab.id, label: tab.label, active: tab.id === normalized.selectorTab };
         }),
         activeTab: normalized.selectorTab,
-        items: selectorItems
+        items: selector.items,
+        totalInTab: selector.totalInTab,
+        matched: selector.matched,
+        query: selector.query,
+        hasQuery: selector.hasQuery,
+        empty: selector.empty,
+        emptyText: selector.emptyText,
+        sortKey: selector.sortKey,
+        sortDir: selector.sortDir,
+        columns: selector.columns,
+        summary: selector.summary
       },
       chart: buildChart(state, normalized),
       news: buildNews(state, normalized),

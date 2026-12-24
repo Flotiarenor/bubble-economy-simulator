@@ -27,6 +27,7 @@ function loadGame() {
     'js/actions.js',
     'js/marketFixedData.js',
     'js/marketData.js',
+    'js/overviewSource.js',
     'js/overview.js',
     'js/render.js',
     'js/main.js'
@@ -120,7 +121,11 @@ test('the initial overview renders the terminal dashboard without developer labe
   }
   assert.match(html, /data-action="settleTurn"/);
   assert.match(html, /data-ui-action="select-asset"/);
-  assert.match(html, /data-ui-action="set-range"/);
+  assert.match(html, /data-ui-action="set-period"/);
+  assert.match(html, /class="asset-stat-strip"/);
+  assert.match(html, /data-asset-search/);
+  assert.match(html, /data-sort-key="name"/);
+  assert.match(html, /模拟行情/);
   assert.match(html, /data-ui-action="mark-all-news"/);
   assert.equal(html.includes('id="borrow-amount"'), false);
   assert.equal(html.includes('id="repay-amount"'), false);

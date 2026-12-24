@@ -21,7 +21,7 @@ function loadCore() {
   const sandbox = { console };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  for (const file of ['js/balance.js', 'js/assets.js', 'js/state.js', 'js/simulate.js', 'js/actions.js', 'js/marketFixedData.js', 'js/marketData.js', 'js/overview.js', 'js/main.js']) {
+  for (const file of ['js/balance.js', 'js/assets.js', 'js/state.js', 'js/simulate.js', 'js/actions.js', 'js/marketFixedData.js', 'js/marketData.js', 'js/overviewSource.js', 'js/overview.js', 'js/main.js']) {
     vm.runInContext(
       fs.readFileSync(path.join(ROOT, file), 'utf8'),
       sandbox,

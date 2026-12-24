@@ -14,10 +14,19 @@
   var chartHost = null;
   var chartInstance = null;
   var chartSeries = null;
+  var chartAreaSeries = null;
+  var chartAvgSeries = null;
+  var chartCandleSeries = null;
+  var chartMaSeries = null;
+  var chartVolumeSeries = null;
   var chartResizeObserver = null;
   var chartDataKey = null;
-  var chartHoverEl = null;
-  var chartMetrics = { created: 0, mounts: 0, updates: 0 };
+  var chartLegendEl = null;
+  var chartAxisTimeEl = null;
+  var chartAxisPriceEl = null;
+  var chartRecordsByTime = {};
+  var chartRenderState = null;
+  var chartMetrics = { created: 0, mounts: 0, updates: 0, seriesCreated: 0 };
 
   // ---------------------------------------------------------------------------
   // Phase 2 dev harness (the real action layer drives this)
@@ -157,38 +166,84 @@
     };
   }
 
-  function chartTimeLabel(time) {
-    if (typeof time === 'string') return time.slice(0, 7);
+  function chartTimeKey(time) {
+    if (typeof time === 'number') return String(time);
+    if (typeof time === 'string') return time;
     if (time && typeof time === 'object' && typeof time.year === 'number') {
-      var month = typeof time.month === 'number' ? time.month : 1;
-      return time.year + '-' + (month < 10 ? '0' + month : '' + month);
-    }
-    if (typeof time === 'number') {
-      return new Date(time * 1000).toISOString().slice(0, 7);
+      var month = time.month || 1;
+      var day = time.day || 1;
+      return time.year + '-' + (month < 10 ? '0' + month : '' + month) + '-'
+        + (day < 10 ? '0' + day : '' + day);
     }
     return '';
   }
 
+  function hoverToneClass(tone) {
+    if (tone === 'up') return 'is-up';
+    if (tone === 'down') return 'is-down';
+    return 'is-flat';
+  }
+
+  function hideAxisTags() {
+    if (chartAxisTimeEl) chartAxisTimeEl.hidden = true;
+    if (chartAxisPriceEl) chartAxisPriceEl.hidden = true;
+  }
+
   function resetChartHover() {
-    if (!chartHoverEl) return;
-    chartHoverEl.classList.remove('is-live');
-    chartHoverEl.textContent = '移动十字线查看历史月度点位';
+    if (!chartRenderState || !chartLegendEl) {
+      hideAxisTags();
+      return;
+    }
+    chartLegendEl.innerHTML = G.render.overviewLegend(
+      chartRenderState.latest, chartRenderState.kind, chartRenderState.period);
+    chartLegendEl.classList.remove('is-live');
+    hideAxisTags();
   }
 
   function handleChartHover(param) {
-    if (!chartHoverEl || !chartSeries) return;
-    if (!param || !param.time || !param.seriesData) {
+    if (!chartRenderState || !chartInstance || !chartHost) {
+      hideAxisTags();
+      return;
+    }
+    var record = param && param.time != null && param.point
+      ? chartRecordsByTime[chartTimeKey(param.time)]
+      : null;
+    if (!record || param.point.x < 0 || param.point.y < 0) {
       resetChartHover();
       return;
     }
-    var point = param.seriesData.get(chartSeries);
-    if (!point || typeof point.value !== 'number') {
-      resetChartHover();
-      return;
+    if (chartLegendEl) {
+      chartLegendEl.innerHTML = G.render.overviewLegend(
+        record, chartRenderState.kind, chartRenderState.period);
+      chartLegendEl.classList.add('is-live');
     }
-    chartHoverEl.classList.add('is-live');
-    chartHoverEl.textContent = chartTimeLabel(param.time) + '　收盘 '
-      + G.overview.formatNumber(point.value);
+
+    var width = chartHost.clientWidth;
+    var height = chartHost.clientHeight;
+    if (!width || !height) return;
+    var x = chartInstance.timeScale().timeToCoordinate(record.time);
+    if (x == null || !Number.isFinite(x)) x = param.point.x;
+    x = Math.max(38, Math.min(width - 26, x));
+    if (chartAxisTimeEl) {
+      chartAxisTimeEl.textContent = G.overview.formatTime(record.time, chartRenderState.period);
+      chartAxisTimeEl.style.left = Math.round(x) + 'px';
+      chartAxisTimeEl.hidden = false;
+    }
+    if (chartAxisPriceEl) {
+      var active = chartRenderState.kind === 'intraday' ? chartAreaSeries : chartCandleSeries;
+      var value = null;
+      if (active && typeof active.coordinateToPrice === 'function') {
+        value = active.coordinateToPrice(param.point.y);
+      }
+      if (value == null || !Number.isFinite(value)) {
+        value = chartRenderState.kind === 'intraday' ? record.price : record.close;
+      }
+      var y = Math.max(10, Math.min(height - 32, param.point.y));
+      chartAxisPriceEl.textContent = G.overview.formatNumber(Math.round(value * 100) / 100);
+      chartAxisPriceEl.className = 'axis-tag axis-price-tag ' + hoverToneClass(record.tone);
+      chartAxisPriceEl.style.top = Math.round(y) + 'px';
+      chartAxisPriceEl.hidden = false;
+    }
   }
 
   function resizeChart() {
@@ -197,6 +252,10 @@
     var width = chartHost.clientWidth || (slot ? slot.clientWidth : 0);
     var height = chartHost.clientHeight || (slot ? slot.clientHeight : 0);
     if (width > 0 && height > 0) chartInstance.applyOptions({ width: width, height: height });
+  }
+
+  function setSeriesVisible(series, visible) {
+    if (series) series.applyOptions({ visible: visible });
   }
 
   function ensureChartInstance(slot) {
@@ -227,36 +286,38 @@
         attributionLogo: false
       },
       grid: {
-        vertLines: { color: 'rgba(51, 59, 71, 0.32)' },
-        horzLines: { color: 'rgba(51, 59, 71, 0.42)' }
+        vertLines: { color: 'rgba(51, 59, 71, 0.28)' },
+        horzLines: { color: 'rgba(51, 59, 71, 0.36)' }
       },
       rightPriceScale: {
         borderVisible: false,
         entireTextOnly: true,
-        minimumWidth: 64,
-        scaleMargins: { top: 0.12, bottom: 0.09 }
+        minimumWidth: 66,
+        scaleMargins: { top: 0.08, bottom: 0.24 }
       },
       timeScale: {
         borderVisible: false,
-        timeVisible: false,
+        timeVisible: true,
         secondsVisible: false,
         rightOffset: 4,
-        barSpacing: 14,
-        minBarSpacing: 4,
+        barSpacing: 8,
+        minBarSpacing: 1,
         lockVisibleTimeRangeOnResize: true
       },
       crosshair: {
         mode: lib.CrosshairMode ? lib.CrosshairMode.Normal : 0,
         vertLine: {
-          color: 'rgba(240, 185, 11, 0.38)',
+          color: 'rgba(240, 185, 11, 0.42)',
           width: 1,
           style: 2,
+          labelVisible: false,
           labelBackgroundColor: '#29313D'
         },
         horzLine: {
-          color: 'rgba(240, 185, 11, 0.38)',
+          color: 'rgba(240, 185, 11, 0.42)',
           width: 1,
           style: 2,
+          labelVisible: false,
           labelBackgroundColor: '#29313D'
         }
       },
@@ -279,7 +340,8 @@
       }
     });
     chartMetrics.created += 1;
-    chartSeries = chartInstance.addAreaSeries({
+
+    chartAreaSeries = chartInstance.addAreaSeries({
       lineColor: '#F0B90B',
       lineWidth: 2,
       topColor: 'rgba(240, 185, 11, 0.22)',
@@ -294,6 +356,60 @@
       crosshairMarkerBackgroundColor: '#F0B90B',
       priceFormat: { type: 'price', precision: 0, minMove: 1 }
     });
+    chartAvgSeries = chartInstance.addLineSeries({
+      color: '#F0B90B',
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+      visible: false
+    });
+    chartCandleSeries = chartInstance.addCandlestickSeries({
+      upColor: '#2EBD85',
+      downColor: '#F6465D',
+      borderUpColor: '#2EBD85',
+      borderDownColor: '#F6465D',
+      wickUpColor: '#2EBD85',
+      wickDownColor: '#F6465D',
+      borderVisible: true,
+      priceLineVisible: true,
+      priceLineWidth: 1,
+      priceLineColor: 'rgba(240, 185, 11, 0.38)',
+      lastValueVisible: true,
+      priceFormat: { type: 'price', precision: 0, minMove: 1 },
+      visible: false
+    });
+    chartMaSeries = {
+      ma7: chartInstance.addLineSeries({
+        color: '#F0B90B', lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+        crosshairMarkerVisible: false, priceFormat: { type: 'price', precision: 2, minMove: 0.01 }, visible: false
+      }),
+      ma25: chartInstance.addLineSeries({
+        color: '#B48CFF', lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+        crosshairMarkerVisible: false, priceFormat: { type: 'price', precision: 2, minMove: 0.01 }, visible: false
+      }),
+      ma99: chartInstance.addLineSeries({
+        color: '#4F9BFF', lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+        crosshairMarkerVisible: false, priceFormat: { type: 'price', precision: 2, minMove: 0.01 }, visible: false
+      })
+    };
+    chartVolumeSeries = chartInstance.addHistogramSeries({
+      priceScaleId: 'volume',
+      priceFormat: { type: 'volume' },
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      base: 0,
+      visible: false
+    });
+    chartInstance.priceScale('volume').applyOptions({
+      scaleMargins: { top: 0.82, bottom: 0 },
+      visible: false,
+      borderVisible: false
+    });
+    chartMetrics.seriesCreated = 7;
+    chartSeries = chartAreaSeries;
     chartInstance.subscribeCrosshairMove(handleChartHover);
     if (typeof ResizeObserver !== 'undefined') {
       chartResizeObserver = new ResizeObserver(function () { resizeChart(); });
@@ -304,38 +420,107 @@
 
   function applyOverviewChart(model) {
     var slot = appRoot.querySelector('#overview-chart-slot');
-    chartHoverEl = appRoot.querySelector('[data-chart-hover]');
+    chartLegendEl = appRoot.querySelector('[data-chart-legend]');
+    chartAxisTimeEl = appRoot.querySelector('[data-axis-time]');
+    chartAxisPriceEl = appRoot.querySelector('[data-axis-price]');
+    chartRenderState = model.chart;
     if (!slot) return;
     chartMetrics.mounts += 1;
     if (!ensureChartInstance(slot)) return;
     resizeChart();
 
     var chart = model.chart;
-    var description = chart.selected.name + '历史走势，'
-      + (chart.empty ? chart.emptyTitle : chart.pointCount + ' 个历史数据点，最新 '
-        + G.overview.formatNumber(chart.selected.value));
-    chartHost.setAttribute('aria-label', description);
+    chartRecordsByTime = {};
+    for (var r = 0; r < chart.records.length; r++) {
+      chartRecordsByTime[chartTimeKey(chart.records[r].time)] = chart.records[r];
+    }
+    chartHost.setAttribute('aria-label', chart.selected.name + ' ' + chart.periodLabel
+      + '行情，共 ' + chart.count + ' 根，模拟行情');
     if (chartDataKey === chart.signature) {
       resetChartHover();
       return;
     }
 
-    var palette = chartPalette(chart.selected.tone);
-    chartSeries.applyOptions({
-      lineColor: palette.line,
-      topColor: palette.top,
-      bottomColor: palette.bottom,
-      priceLineColor: palette.line === '#F0B90B' ? 'rgba(240, 185, 11, 0.4)' : palette.line,
-      crosshairMarkerBackgroundColor: palette.line
-    });
-    chartSeries.setData(chart.series);
+    var isIntraday = chart.kind === 'intraday';
+    var areaData = [];
+    var avgData = [];
+    var candleData = [];
+    var volumeData = [];
+    var ma7Data = [];
+    var ma25Data = [];
+    var ma99Data = [];
+    var upVolume = 'rgba(46, 189, 133, 0.48)';
+    var downVolume = 'rgba(246, 70, 93, 0.48)';
+
+    for (var i = 0; i < chart.records.length; i++) {
+      var rec = chart.records[i];
+      var vColor = rec.volumeTone === 'up' ? upVolume : downVolume;
+      if (isIntraday) {
+        areaData.push({ time: rec.time, value: rec.price });
+        if (rec.avgPrice != null) avgData.push({ time: rec.time, value: rec.avgPrice });
+        volumeData.push({ time: rec.time, value: rec.volume, color: vColor });
+      } else {
+        candleData.push({
+          time: rec.time, open: rec.open, high: rec.high, low: rec.low, close: rec.close
+        });
+        volumeData.push({ time: rec.time, value: rec.volume, color: vColor });
+        if (rec.ma7 != null) ma7Data.push({ time: rec.time, value: rec.ma7 });
+        if (rec.ma25 != null) ma25Data.push({ time: rec.time, value: rec.ma25 });
+        if (rec.ma99 != null) ma99Data.push({ time: rec.time, value: rec.ma99 });
+      }
+    }
+
+    var empty = chart.empty;
+    setSeriesVisible(chartAreaSeries, !empty && isIntraday);
+    setSeriesVisible(chartAvgSeries, !empty && isIntraday);
+    setSeriesVisible(chartCandleSeries, !empty && !isIntraday);
+    setSeriesVisible(chartVolumeSeries, !empty);
+    setSeriesVisible(chartMaSeries.ma7, !empty && !isIntraday && ma7Data.length > 0);
+    setSeriesVisible(chartMaSeries.ma25, !empty && !isIntraday && ma25Data.length > 0);
+    setSeriesVisible(chartMaSeries.ma99, !empty && !isIntraday && ma99Data.length > 0);
+
+    if (isIntraday) {
+      var palette = chartPalette(chart.latest ? chart.latest.tone : 'flat');
+      chartAreaSeries.applyOptions({
+        lineColor: palette.line,
+        topColor: palette.top,
+        bottomColor: palette.bottom,
+        priceLineColor: palette.line === '#F0B90B' ? 'rgba(240, 185, 11, 0.4)' : palette.line,
+        crosshairMarkerBackgroundColor: palette.line
+      });
+    }
+    chartAreaSeries.setData(empty ? [] : areaData);
+    chartAvgSeries.setData(empty ? [] : avgData);
+    chartCandleSeries.setData(empty ? [] : candleData);
+    chartMaSeries.ma7.setData(empty ? [] : ma7Data);
+    chartMaSeries.ma25.setData(empty ? [] : ma25Data);
+    chartMaSeries.ma99.setData(empty ? [] : ma99Data);
+    chartVolumeSeries.setData(empty ? [] : volumeData);
+    chartSeries = isIntraday ? chartAreaSeries : chartCandleSeries;
+
+    var intradayTime = isIntraday || chart.period === '1s' || chart.period === '15m'
+      || chart.period === '1h' || chart.period === '4h';
     chartInstance.applyOptions({
-      rightPriceScale: { visible: !chart.empty },
-      timeScale: { visible: !chart.empty }
+      rightPriceScale: { visible: !empty },
+      timeScale: {
+        visible: !empty,
+        timeVisible: intradayTime,
+        secondsVisible: chart.period === '1s',
+        barSpacing: chart.period === '1w' ? 20 : 8,
+        rightOffset: 4
+      }
     });
     chartDataKey = chart.signature;
     chartMetrics.updates += 1;
-    if (chart.series.length) chartInstance.timeScale().fitContent();
+    if (!empty) {
+      chartInstance.timeScale().fitContent();
+      if (chart.visibleCount > 0 && chart.count > chart.visibleCount) {
+        chartInstance.timeScale().setVisibleLogicalRange({
+          from: chart.count - chart.visibleCount,
+          to: chart.count - 1
+        });
+      }
+    }
     resetChartHover();
   }
 
@@ -353,9 +538,12 @@
           } else if (marker.value === 'set-selector-tab') {
             marker.keyAttr = 'data-selector-tab';
             marker.keyValue = el.getAttribute('data-selector-tab');
-          } else if (marker.value === 'set-range') {
-            marker.keyAttr = 'data-range';
-            marker.keyValue = el.getAttribute('data-range');
+          } else if (marker.value === 'set-period') {
+            marker.keyAttr = 'data-period';
+            marker.keyValue = el.getAttribute('data-period');
+          } else if (marker.value === 'set-sort') {
+            marker.keyAttr = 'data-sort-key';
+            marker.keyValue = el.getAttribute('data-sort-key');
           }
         }
         return marker;
@@ -467,6 +655,27 @@
     return false;
   }
 
+  function refreshAssetList() {
+    var model = G.overview.buildModel(gameState, overviewUi);
+    overviewUi = model.ui;
+    var list = appRoot.querySelector('[data-asset-list]');
+    if (list) list.innerHTML = G.render.overviewAssetRows(model.selector);
+    var count = appRoot.querySelector('[data-asset-count]');
+    if (count) count.textContent = model.selector.summary;
+    var box = appRoot.querySelector('.asset-search');
+    if (box) box.classList.toggle('has-query', model.selector.hasQuery);
+    var clear = appRoot.querySelector('.asset-search-clear');
+    if (clear) clear.hidden = !model.selector.hasQuery;
+  }
+
+  function onAppInput(event) {
+    var target = event.target;
+    if (!target || !target.matches || !target.matches('[data-asset-search]')) return;
+    if (!appRoot || !appRoot.contains(target)) return;
+    overviewUi.query = target.value;
+    refreshAssetList();
+  }
+
   function handleUiAction(target) {
     var uiAction = target.getAttribute('data-ui-action');
     if (!uiAction) return false;
@@ -490,20 +699,45 @@
             overviewUi.selectedAsset = selectorTab === 'land'
               ? G.overview.LAND_INDEX : G.overview.STOCK_INDEX;
           }
+          overviewUi.query = '';
           uiNotice = '';
           renderApp();
           return true;
         }
-        case 'set-range': {
-          var range = target.getAttribute('data-range');
+        case 'set-period': {
+          var period = target.getAttribute('data-period');
           var known = false;
-          for (var i = 0; i < G.overview.RANGES.length; i++) {
-            if (G.overview.RANGES[i].id === range) known = true;
+          var periods = G.overview.getPeriods();
+          for (var i = 0; i < periods.length; i++) {
+            if (periods[i].id === period) known = true;
           }
           if (!known) return true;
-          overviewUi.range = range;
+          overviewUi.period = period;
           uiNotice = '';
           renderApp();
+          return true;
+        }
+        case 'set-sort': {
+          var sortKey = target.getAttribute('data-sort-key');
+          if (sortKey !== 'name' && sortKey !== 'price' && sortKey !== 'change') return true;
+          if (overviewUi.sortKey === sortKey) {
+            overviewUi.sortDir = overviewUi.sortDir === 'asc' ? 'desc' : 'asc';
+          } else {
+            overviewUi.sortKey = sortKey;
+            overviewUi.sortDir = 'asc';
+          }
+          renderApp();
+          return true;
+        }
+        case 'clear-query': {
+          overviewUi.query = '';
+          refreshAssetList();
+          var searchInput = appRoot.querySelector('[data-asset-search]');
+          if (searchInput) {
+            searchInput.value = '';
+            searchInput.focus();
+            try { searchInput.setSelectionRange(0, 0); } catch (_) {}
+          }
           return true;
         }
         case 'toggle-news':
@@ -557,6 +791,7 @@
     appRoot = document.getElementById('app');
     if (!appRoot) return;
     appRoot.addEventListener('click', onAppClick);
+    appRoot.addEventListener('input', onAppInput);
     window.addEventListener('resize', resizeChart);
     renderApp();
   }
@@ -578,13 +813,24 @@
       return G.overview.normalizeUi(overviewUi, gameState);
     },
     getChartInfo: function () {
+      var chart = chartRenderState;
       return {
         created: chartMetrics.created,
         mounts: chartMetrics.mounts,
         updates: chartMetrics.updates,
+        seriesCreated: chartMetrics.seriesCreated,
         dataKey: chartDataKey,
         hasInstance: !!chartInstance,
-        hostMounted: !!(chartHost && chartHost.isConnected)
+        hostMounted: !!(chartHost && chartHost.isConnected),
+        mode: chart ? chart.kind : null,
+        period: chart ? chart.period : null,
+        records: chart ? chart.count : 0,
+        ma7Points: chart ? chart.records.filter(function (r) { return r.ma7 != null; }).length : 0,
+        ma25Points: chart ? chart.records.filter(function (r) { return r.ma25 != null; }).length : 0,
+        ma99Points: chart ? chart.records.filter(function (r) { return r.ma99 != null; }).length : 0,
+        hasVolumeSeries: !!chartVolumeSeries,
+        hasCandleSeries: !!chartCandleSeries,
+        hasAreaSeries: !!chartAreaSeries
       };
     }
   };
