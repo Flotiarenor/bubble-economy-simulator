@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:legacy": "node --test tests/*.test.js",
-    "demo:phase1": "tsx src/demo/phase1.ts"
+    "demo:phase1": "tsx src/demo/phase1.ts",
+    "data:curate": "node scripts/curate-data.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

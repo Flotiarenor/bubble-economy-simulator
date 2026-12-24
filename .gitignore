@@ -4,3 +4,6 @@ dist/
 *.tmp
 .DS_Store
 Thumbs.db
+res/
+data/inbox/*
+!data/inbox/README.md
