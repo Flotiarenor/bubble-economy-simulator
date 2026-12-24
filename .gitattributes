@@ -1,0 +1,5 @@
+# 规范化数据由脚本按 LF 原样生成，禁止 Git 按平台改写行尾。
+data/curated/** -text
+data/manifest.json text eol=lf
+# esbuild 在 pretest/prebuild 时重建的运行时，按生成字节原样保存。
+public/engine-v2/runtime.js -text

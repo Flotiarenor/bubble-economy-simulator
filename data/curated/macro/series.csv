@@ -1,0 +1,9 @@
+series_id,title,frequency,unit,source_file,date_min,date_max,observations,missing_rows
+EXJPUS,Japanese Yen to U.S. Dollar Spot Exchange Rate,monthly,JPY per USD,EXJPUS.csv,1971-01-01,2026-11-01,671,0
+INTDSRJPM193N,"Interest Rates, Discount Rate for Japan",monthly,percent per annum,INTDSRJPM193N.csv,1953-01-01,2017-04-01,772,0
+JPNCPALTT01IXNBM,Consumer Price Index: All Items: Total for Japan,monthly,index (2015=100),JPNCPALTT01IXNBM.csv,1960-01-01,2021-06-01,738,0
+JPNRGDPR,Real GDP at Constant National Prices for Japan,annual,millions of constant 2017 USD (as published),JPNRGDPR.csv,1960-01-01,2011-01-01,52,0
+LRUNTTTTJPM156S,Unemployment Rate: Japan,monthly,percent,LRUNTTTTJPM156S.csv,1955-01-01,2026-10-01,862,0
+MYAGM2JPM189S,M2 for Japan,monthly,"JPY (nominal stock, as published)",MYAGM2JPM189S.csv,1955-01-01,2017-02-01,746,0
+NIKKEI225,"Nikkei Stock Average, Nikkei 225",daily,index points,NIKKEI225.csv,1975-01-06,1999-12-30,6250,270
+QJPN628BIS,Real Residential Property Prices for Japan,quarterly,index (2010=100),QJPN628BIS.csv,1955-01-01,2026-04-01,286,0
