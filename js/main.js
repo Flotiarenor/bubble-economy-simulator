@@ -745,7 +745,8 @@
       var terminal = activeView === 'overview' && ((v2State || multiState)
         ? !gameState.ended
         : (!gameState.over && !gameState.flags.interestShort));
-      var stockChartMode = activeView === 'stocks' && multiState && !gameState.ended;
+      var stockChartMode = activeView === 'stocks' && multiState && !gameState.ended
+        && overviewUi.stockSubtab !== 'company';
       appRoot.setAttribute('data-shell', terminal ? 'overview' : 'page');
       if (terminal) {
         var model = G.overview.buildModel(gameState, overviewUi);
@@ -1065,10 +1066,22 @@
 
   function onAppInput(event) {
     var target = event.target;
-    if (!target || !target.matches || !target.matches('[data-asset-search]')) return;
-    if (!appRoot || !appRoot.contains(target)) return;
-    overviewUi.query = target.value;
-    refreshAssetList();
+    if (!target || !target.matches || !appRoot || !appRoot.contains(target)) return;
+    if (target.matches('[data-asset-search]')) {
+      overviewUi.query = target.value;
+      refreshAssetList();
+      return;
+    }
+    if (target.matches('[data-stock-picker-search]')) {
+      overviewUi.stockPickerQuery = target.value;
+      var caretPos = target.selectionStart;
+      renderApp();
+      var nextInput = appRoot.querySelector('[data-stock-picker-search]');
+      if (nextInput) {
+        nextInput.focus();
+        try { nextInput.setSelectionRange(caretPos, caretPos); } catch (_) {}
+      }
+    }
   }
 
   function handleUiAction(target) {
@@ -1076,11 +1089,39 @@
     if (!uiAction) return false;
     try {
       switch (uiAction) {
+        case 'toggle-stock-picker': {
+          overviewUi.stockPickerOpen = !overviewUi.stockPickerOpen;
+          if (!overviewUi.stockPickerOpen) overviewUi.stockPickerQuery = '';
+          renderApp();
+          if (overviewUi.stockPickerOpen && appRoot) {
+            var searchEl = appRoot.querySelector('[data-stock-picker-search]');
+            if (searchEl) searchEl.focus();
+          }
+          return true;
+        }
+        case 'set-stock-subtab': {
+          var subtab = target.getAttribute('data-subtab');
+          if (subtab !== 'price' && subtab !== 'company') return true;
+          overviewUi.stockSubtab = subtab;
+          overviewUi.stockPickerOpen = false;
+          renderApp();
+          return true;
+        }
+        case 'toggle-stock-fav': {
+          var favKey = target.getAttribute('data-asset-key');
+          if (!favKey) return true;
+          if (!overviewUi.stockFavorites) overviewUi.stockFavorites = {};
+          overviewUi.stockFavorites[favKey] = !overviewUi.stockFavorites[favKey];
+          renderApp();
+          return true;
+        }
         case 'select-stock': {
           var stockId = target.getAttribute('data-asset-key');
           if (!stockId) return true;
           overviewUi.stockSelected = stockId;
           overviewUi.stockQty = 0;
+          overviewUi.stockPickerOpen = false;
+          overviewUi.stockPickerQuery = '';
           uiNotice = '';
           renderApp();
           return true;
@@ -1229,7 +1270,14 @@
     var target = event.target && event.target.closest
       ? event.target.closest('[data-action],[data-tab],[data-ui-action]')
       : null;
-    if (!target || !appRoot.contains(target)) return;
+    if (!target || !appRoot.contains(target)) {
+      if (overviewUi.stockPickerOpen && !(event.target && event.target.closest && event.target.closest('[data-stock-picker-popover]'))) {
+        overviewUi.stockPickerOpen = false;
+        overviewUi.stockPickerQuery = '';
+        renderApp();
+      }
+      return;
+    }
 
     var tab = target.getAttribute('data-tab');
     if (tab) {

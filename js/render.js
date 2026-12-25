@@ -858,79 +858,188 @@
     return listed[0].assetId;
   }
 
+  function renderMultiStockCompanyTab(selectedMkt) {
+    var profile = G.companyProfiles && typeof G.companyProfiles.get === 'function'
+      ? G.companyProfiles.get(selectedMkt.assetId)
+      : null;
+    if (!profile) {
+      return '<section class="terminal-panel company-card">'
+        + '<div class="panel-heading"><div><span class="panel-kicker">COMPANY OVERVIEW</span><h3>公司总览</h3></div></div>'
+        + '<p class="company-summary">' + esc(selectedMkt.name) + '（' + esc(selectedMkt.ticker) + '）为本局已上市股票标的。</p>'
+        + '</section>';
+    }
+
+    var segmentsHtml = '';
+    for (var i = 0; i < profile.segments.length; i++) {
+      segmentsHtml += '<li class="company-segment-item">' + esc(profile.segments[i]) + '</li>';
+    }
+
+    var shareholdersHtml = '';
+    var maxPct = 0;
+    for (var j = 0; j < profile.shareholders.length; j++) {
+      if (profile.shareholders[j].pct > maxPct) maxPct = profile.shareholders[j].pct;
+    }
+    var scaleBase = Math.max(maxPct, 10);
+    for (var k = 0; k < profile.shareholders.length; k++) {
+      var sh = profile.shareholders[k];
+      var barWidth = Math.max(8, Math.min(100, Math.round((sh.pct / scaleBase) * 100)));
+      shareholdersHtml += '<div class="shareholder-row">'
+        + '<div class="shareholder-meta">'
+        + '<span class="shareholder-name">' + esc(sh.name) + '</span>'
+        + '<span class="shareholder-role">' + esc(sh.role) + '</span>'
+        + '<strong class="shareholder-pct">' + esc(sh.pct.toFixed(1)) + '%</strong>'
+        + '</div>'
+        + '<div class="shareholder-track" aria-hidden="true"><i style="width:' + barWidth + '%"></i></div>'
+        + '</div>';
+    }
+
+    return '<section class="terminal-panel company-card" data-stock-subtab-panel="company">'
+      + '<div class="panel-heading"><div><span class="panel-kicker">COMPANY OVERVIEW</span>'
+      + '<h3>' + esc(profile.fullName) + '</h3></div>'
+      + '<span class="panel-tag">' + esc(profile.enName) + '</span></div>'
+      + '<div class="company-facts">'
+      + '<div><span>东证代码</span><strong>' + esc(selectedMkt.ticker) + '</strong></div>'
+      + '<div><span>所属行业</span><strong>' + esc(selectedMkt.sector || '上市企业') + '</strong></div>'
+      + '<div><span>成立年份</span><strong>' + esc(profile.founded) + '</strong></div>'
+      + '<div><span>总部所在地</span><strong>' + esc(profile.hq) + '</strong></div>'
+      + '<div><span>财阀 / 金融系列</span><strong>' + esc(profile.keiretsu) + '</strong></div>'
+      + '</div>'
+      + '<div class="company-section">'
+      + '<h4>公司介绍</h4>'
+      + '<p class="company-summary">' + esc(profile.summary) + '</p>'
+      + '</div>'
+      + '<div class="company-section">'
+      + '<h4>核心业务板块</h4>'
+      + '<ul class="company-segments">' + segmentsHtml + '</ul>'
+      + '</div>'
+      + '</section>'
+      + '<section class="terminal-panel company-card">'
+      + '<div class="panel-heading"><div><span class="panel-kicker">SHAREHOLDERS</span>'
+      + '<h3>股东总览（主要机构与交叉持股）</h3></div>'
+      + '<span class="panel-tag">前五大股东</span></div>'
+      + '<div class="shareholder-list">' + shareholdersHtml + '</div>'
+      + '</section>';
+  }
+
   function renderMultiStocks(state, ui) {
     var view = window.EngineMulti.getView(state);
     var account = G.overviewSource.getAccount(state);
     var stockPool = view.pools.stock;
     var selectedKey = resolveMultiStockKey(view, ui);
     var side = ui && ui.stockSide === 'sell' ? 'sell' : 'buy';
+    var subtab = ui && ui.stockSubtab === 'company' ? 'company' : 'price';
+    var pickerOpen = !!(ui && ui.stockPickerOpen);
+    var pickerQuery = ui && typeof ui.stockPickerQuery === 'string' ? ui.stockPickerQuery : '';
+    var queryLower = pickerQuery.trim().toLowerCase();
     var presetQty = ui && typeof ui.stockQty === 'number' && ui.stockQty > 0 ? ui.stockQty : '';
+    var favMap = ui && ui.stockFavorites ? ui.stockFavorites : {};
 
     var selectedMkt = null;
     var selectedPos = null;
-    var chipsHtml = '';
-    var rowsHtml = '';
-    var listedCount = 0;
+    var pickerItemsHtml = '';
 
     for (var i = 0; i < view.markets.length; i++) {
       var mkt = view.markets[i];
       var pos = view.positions[i];
       if (mkt.listed === false) continue;
-      listedCount += 1;
       if (mkt.assetId === selectedKey) {
         selectedMkt = mkt;
         selectedPos = pos;
       }
-      var avgCost = pos.qty > 0 ? Math.round(pos.costYen / pos.qty) : 0;
-      var summary = G.overviewSource.getAssetSummary(state, mkt.assetId);
-      var chBp = summary && summary.month ? summary.month.changeBp : 0;
-      var chTone = toneClass(O.bpTone(chBp));
-      var isSelected = mkt.assetId === selectedKey;
-      var hasPos = pos.qty > 0;
-
-      chipsHtml += '<button type="button" class="stock-chip' + (isSelected ? ' is-active' : '') + (hasPos ? ' has-pos' : '') + '"'
+      if (queryLower) {
+        var hay = (mkt.assetId + ' ' + mkt.ticker + ' ' + mkt.name + ' ' + (mkt.sector || '')).toLowerCase();
+        if (hay.indexOf(queryLower) < 0) continue;
+      }
+      var itemSummary = G.overviewSource.getAssetSummary(state, mkt.assetId);
+      var itemChBp = itemSummary && itemSummary.month ? itemSummary.month.changeBp : 0;
+      var itemTone = toneClass(O.bpTone(itemChBp));
+      var isSel = mkt.assetId === selectedKey;
+      pickerItemsHtml += '<button type="button" class="stock-picker-item' + (isSel ? ' is-selected' : '') + '"'
         + ' data-ui-action="select-stock" data-asset-key="' + esc(mkt.assetId) + '">'
-        + '<span class="stock-chip-top"><strong>' + esc(mkt.ticker) + '</strong>'
-        + '<em class="' + chTone + '">' + signedChange(chBp) + '</em></span>'
-        + '<span class="stock-chip-sub"><span>' + esc(mkt.name) + '</span>'
-        + '<b>¥' + num(mkt.priceYen) + '</b></span>'
+        + '<span class="picker-item-left">'
+        + '<strong>' + esc(mkt.ticker) + (pos.qty > 0 ? '<i class="picker-pos-dot" title="已持仓"></i>' : '') + '</strong>'
+        + '<small>' + esc(mkt.name) + (mkt.sector ? ' · ' + esc(mkt.sector) : '') + '</small>'
+        + '</span>'
+        + '<span class="picker-item-right">'
+        + '<b>¥' + num(mkt.priceYen) + '</b>'
+        + '<em class="' + itemTone + '">' + signedChange(itemChBp) + '</em>'
+        + '</span>'
         + '</button>';
-
-      rowsHtml += '<tr class="stock-table-row' + (isSelected ? ' is-selected' : '') + '"'
-        + ' data-ui-action="select-stock" data-asset-key="' + esc(mkt.assetId) + '">'
-        + '<td><strong>' + esc(mkt.assetId) + '</strong></td>'
-        + '<td>' + esc(mkt.name) + (mkt.sector ? ' <small class="stock-sector-tag">' + esc(mkt.sector) + '</small>' : '') + '</td>'
-        + '<td class="numeric">¥' + num(mkt.priceYen) + '</td>'
-        + '<td class="numeric ' + chTone + '">' + signedChange(chBp) + '</td>'
-        + '<td class="numeric">' + (hasPos ? num(pos.qty) : '—') + '</td>'
-        + '<td class="numeric">' + (hasPos ? '¥' + num(avgCost) : '—') + '</td>'
-        + '<td class="numeric">' + (hasPos ? esc(multiWan(pos.marketValueYen)) : '—') + '</td>'
-        + '<td class="numeric ' + (pos.unrealizedPnlYen > 0 ? 'is-up' : (pos.unrealizedPnlYen < 0 ? 'is-down' : '')) + '">'
-        + (hasPos ? esc(multiWan(pos.unrealizedPnlYen)) : '—') + '</td>'
-        + '</tr>';
     }
 
     if (!selectedMkt || !selectedPos) {
       return '<section class="panel stocks-panel" data-multi-route="stocks"><h2>股票市场</h2><p class="hint">当前暂无已上市股票。</p></section>';
     }
 
-    // Build chart view-model for the selected stock using the shared overview pipeline
+    if (!pickerItemsHtml) {
+      pickerItemsHtml = '<div class="stock-picker-empty">没有找到匹配的股票</div>';
+    }
+
     var stockUi = Object.assign({}, ui || {}, { selectedAsset: selectedKey, selectorTab: 'stocks' });
     var stockModel = O.buildModel(state, stockUi);
     var chart = stockModel.chart;
     var assetHeader = stockModel.assetHeader;
     var asset = assetHeader.identity;
+    var latestBar = chart.latest || null;
     var quoteChange = signedChange(assetHeader.monthChange.bp);
-    var periodButtons = '';
-    for (var p = 0; p < chart.periods.length; p++) {
-      var per = chart.periods[p];
-      periodButtons += '<button type="button" class="period-btn' + (per.active ? ' is-active' : '')
-        + '" data-ui-action="set-period" data-period="' + esc(per.id) + '"'
-        + ' aria-pressed="' + (per.active ? 'true' : 'false') + '">'
-        + esc(per.label) + '</button>';
-    }
-    var legendHtml = R.overviewLegend(chart.latest, chart.kind, chart.period);
-    var volumeLegendHtml = R.overviewVolumeLegend(chart.latest);
+    var changeAmountText = assetHeader.monthChange.amount == null ? '' : O.formatSignedNumber(assetHeader.monthChange.amount);
+    var changeTone = toneClass(assetHeader.monthChange.tone);
+    var isFav = !!favMap[selectedKey];
+
+    // Binance-style compact single-row stock header (height ~58px)
+    var pickerPopoverHtml = pickerOpen
+      ? '<div class="stock-picker-popover" data-stock-picker-popover role="listbox" aria-label="切换股票">'
+        + '<div class="stock-picker-search-wrap">'
+        + '<input type="search" data-stock-picker-search value="' + esc(pickerQuery) + '"'
+        + ' placeholder="搜索代码 / 名称 / 行业" autocomplete="off" spellcheck="false">'
+        + '</div>'
+        + '<div class="stock-picker-list">' + pickerItemsHtml + '</div>'
+        + '</div>'
+      : '';
+
+    var topBarHtml = '<header class="bn-stock-topbar">'
+      + '<div class="bn-stock-identity">'
+      + '<button type="button" class="bn-fav-btn' + (isFav ? ' is-fav' : '') + '"'
+      + ' data-ui-action="toggle-stock-fav" data-asset-key="' + esc(selectedMkt.assetId) + '"'
+      + ' aria-label="' + (isFav ? '取消自选' : '添加至自选') + '">'
+      + '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
+      + '<path d="M12 3.2l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.5l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.2z"'
+      + ' fill="' + (isFav ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
+      + '</svg></button>'
+      + '<div class="bn-stock-avatar">' + renderAssetAvatar(asset, 'is-circle') + '</div>'
+      + '<div class="bn-stock-selector-wrap">'
+      + '<button type="button" class="bn-stock-trigger' + (pickerOpen ? ' is-open' : '') + '"'
+      + ' data-ui-action="toggle-stock-picker" aria-expanded="' + (pickerOpen ? 'true' : 'false') + '">'
+      + '<span class="bn-stock-code-row"><h1>' + esc(selectedMkt.ticker) + '</h1>'
+      + '<svg class="bn-caret" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
+      + '<path d="M16.8 8.4H7.2a.8.8 0 0 0-.6 1.3l4.8 5.6a.8.8 0 0 0 1.2 0l4.8-5.6a.8.8 0 0 0-.6-1.3z" fill="currentColor"/>'
+      + '</svg></span>'
+      + '<span class="bn-stock-name-sub">' + esc(selectedMkt.name) + '</span>'
+      + '</button>'
+      + pickerPopoverHtml
+      + '</div></div>'
+      + '<div class="bn-stock-price-block">'
+      + '<div class="bn-price-line"><strong>¥' + num(selectedMkt.priceYen) + '</strong>'
+      + '<span class="bn-price-change ' + changeTone + '">'
+      + (changeAmountText ? esc(changeAmountText) + ' ' : '') + quoteChange + '</span></div>'
+      + '<div class="bn-price-meta">东京证券交易所 · ' + esc(view.monthLabel) + '</div>'
+      + '</div>'
+      + '<div class="bn-stock-metrics" aria-label="关键行情指标">'
+      + '<div><span>最高</span><strong>' + (latestBar ? '¥' + esc(O.formatNumber(latestBar.high)) : '—') + '</strong></div>'
+      + '<div><span>最低</span><strong>' + (latestBar ? '¥' + esc(O.formatNumber(latestBar.low)) : '—') + '</strong></div>'
+      + '<div><span>开盘</span><strong>' + (latestBar ? '¥' + esc(O.formatNumber(latestBar.open)) : '—') + '</strong></div>'
+      + '<div><span>参考基准</span><strong>¥' + num(selectedMkt.referencePriceYen) + '</strong></div>'
+      + '<div><span>相对溢价</span><strong class="' + toneClass(O.bpTone(selectedMkt.premiumToReferenceBp)) + '">' + signedChange(selectedMkt.premiumToReferenceBp) + '</strong></div>'
+      + '<div><span>买/卖深度</span><strong>' + num(selectedMkt.bidLiquidityQty) + ' / ' + num(selectedMkt.askLiquidityQty) + '</strong></div>'
+      + '</div>'
+      + '</header>';
+
+    var subtabsHtml = '<nav class="bn-subtabs" aria-label="个股视图切换">'
+      + '<button type="button" class="bn-subtab' + (subtab === 'price' ? ' is-active' : '') + '"'
+      + ' data-ui-action="set-stock-subtab" data-subtab="price">价格</button>'
+      + '<button type="button" class="bn-subtab' + (subtab === 'company' ? ' is-active' : '') + '"'
+      + ' data-ui-action="set-stock-subtab" data-subtab="company">公司</button>'
+      + '</nav>';
 
     var maxBuyQty = selectedMkt.priceYen > 0 ? Math.floor(view.cashYen / selectedMkt.priceYen) : 0;
     var maxSellQty = selectedPos.qty;
@@ -953,7 +1062,7 @@
       + '<strong>' + (side === 'buy' ? (esc(O.formatNumber(account.cash)) + ' 万元') : (num(maxSellQty) + ' 股')) + '</strong>'
       + '</div>'
       + '<div class="order-input-group">'
-      + '<label for="stock-qty">市价参考</label>'
+      + '<label>市价参考</label>'
       + '<div class="order-static-box"><span>¥' + num(selectedMkt.priceYen) + '</span><small>日元/股</small></div>'
       + '</div>'
       + '<div class="order-input-group">'
@@ -979,7 +1088,6 @@
       + ' data-action="' + (side === 'buy' ? 'buyStock' : 'sellStock') + '">'
       + (side === 'buy' ? '买入 ' : '卖出 ') + esc(selectedMkt.ticker + ' · ' + selectedMkt.name)
       + '</button>'
-      + '<p class="order-footnote">按当前冻结阶梯逐档撮合；大单即时产生价格冲击。</p>'
       + '</section>'
       + '<section class="terminal-panel stock-pool-card">'
       + '<div class="panel-heading"><div><span class="panel-kicker">STOCK COLLATERAL</span><h3>股票抵押池</h3></div></div>'
@@ -993,64 +1101,56 @@
       + '</section>'
       + '</aside>';
 
-    var mainDeskHtml = '<div class="stock-main-col">'
-      + '<section class="terminal-panel stock-hero-panel">'
-      + '<header class="asset-head">'
-      + '<div class="asset-head-main">' + renderAssetAvatar(asset, 'is-large')
-      + '<div class="asset-title-block">'
-      + '<div class="asset-code-line"><span>' + esc(selectedMkt.ticker) + '</span><em>' + esc(selectedMkt.sector || '上市企业') + '</em></div>'
-      + '<h2>' + esc(selectedMkt.name) + '</h2>'
-      + '<p class="asset-subtitle">东京证券交易所 · ' + esc(selectedMkt.assetId) + '</p>'
-      + '</div></div>'
-      + '<div class="asset-head-quote">'
-      + '<div class="asset-price-line"><strong>¥' + num(selectedMkt.priceYen) + '</strong><span class="quote-unit">日元/股</span></div>'
-      + '<div class="asset-head-change"><span class="quote-change ' + toneClass(assetHeader.monthChange.tone) + '">' + quoteChange + '</span>'
-      + '<span class="quote-caption">本月涨跌</span></div>'
-      + '</div></header>'
-      + '<div class="asset-stat-strip">'
-      + '<div class="asset-stat"><span>参考基准价</span><strong>¥' + num(selectedMkt.referencePriceYen) + '</strong></div>'
-      + '<div class="asset-stat"><span>相对参考溢价</span><strong class="' + toneClass(O.bpTone(selectedMkt.premiumToReferenceBp)) + '">' + signedChange(selectedMkt.premiumToReferenceBp) + '</strong></div>'
-      + '<div class="asset-stat"><span>实际波动率</span><strong>' + pct(selectedMkt.volatilityBp) + '</strong></div>'
-      + '<div class="asset-stat"><span>玩家持仓集中度</span><strong>' + pct(selectedMkt.concentrationBp) + '</strong></div>'
-      + '</div>'
-      + '<div class="chart-toolbar"><div class="period-tabs" role="group" aria-label="时间周期">' + periodButtons + '</div></div>'
-      + '<div class="chart-legend" data-chart-legend aria-label="行情读数">' + legendHtml + '</div>'
-      + '<div class="chart-stage">'
-      + '<div id="overview-chart-slot" class="chart-slot"></div>'
-      + '<div class="volume-pane-overlay" data-volume-overlay role="group" aria-label="成交量柱状图读数">'
-      + '<div class="volume-pane-head"><div class="chart-volume-legend" data-chart-volume-legend aria-label="成交量读数">'
-      + volumeLegendHtml + '</div><span class="volume-pane-title">成交量</span></div></div>'
-      + '<div class="axis-tag axis-time-tag" data-axis-time hidden></div>'
-      + '<div class="axis-tag axis-price-tag chart-price-tag is-flat" data-axis-price data-chart-price-label hidden></div>'
-      + '<div class="axis-tag chart-volume-tag is-flat" data-chart-volume-label hidden></div>'
-      + '</div>'
-      + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(selectedMkt.name) + ' · ' + esc(chart.periodLabel) + '</span>'
-      + '<span>' + esc(chart.count + ' 根行情') + '</span></footer>'
-      + '</section>'
-      + '<section class="terminal-panel stock-position-card">'
-      + '<div class="panel-heading"><div><span class="panel-kicker">MY POSITION</span><h3>我的持仓与关键数据</h3></div>'
-      + '<span class="panel-tag">' + (selectedPos.qty > 0 ? '已持仓' : '空仓') + '</span></div>'
-      + '<div class="stock-kpi-grid">'
-      + '<div><span>当前持仓</span><strong>' + num(selectedPos.qty) + ' <small>股</small></strong></div>'
-      + '<div><span>持仓均价</span><strong>' + (selectedPos.qty > 0 ? '¥' + num(selectedAvg) : '—') + '</strong></div>'
-      + '<div><span>持仓市值</span><strong>' + esc(multiWan(selectedPos.marketValueYen)) + ' <small>万</small></strong></div>'
-      + '<div><span>未实现盈亏</span><strong class="' + (selectedPos.unrealizedPnlYen > 0 ? 'is-up' : (selectedPos.unrealizedPnlYen < 0 ? 'is-down' : '')) + '">'
-      + (selectedPos.qty > 0 ? esc(multiWan(selectedPos.unrealizedPnlYen)) + ' <small>万</small>' : '—') + '</strong></div>'
-      + '<div><span>当前买盘深度</span><strong>' + num(selectedMkt.bidLiquidityQty) + ' <small>股</small></strong></div>'
-      + '<div><span>当前卖盘深度</span><strong>' + num(selectedMkt.askLiquidityQty) + ' <small>股</small></strong></div>'
-      + '</div></section>'
-      + '<section class="terminal-panel stock-directory-card">'
-      + '<div class="panel-heading"><div><span class="panel-kicker">TSE QUOTES</span><h3>全部已上市标的（' + listedCount + ' 只）</h3></div>'
-      + '<span class="panel-tag">点击切换个股</span></div>'
-      + '<div class="stock-table-wrap"><table class="holdings-table stock-quotes-table">'
-      + '<thead><tr><th>代码</th><th>名称 / 行业</th><th class="numeric">现价</th><th class="numeric">本月</th><th class="numeric">持仓(股)</th><th class="numeric">均价</th><th class="numeric">市值(万)</th><th class="numeric">浮盈(万)</th></tr></thead>'
-      + '<tbody>' + rowsHtml + '</tbody></table></div>'
-      + '</section>'
-      + '</div>';
+    var leftMainHtml = '';
+    if (subtab === 'company') {
+      leftMainHtml = '<div class="stock-main-col">' + renderMultiStockCompanyTab(selectedMkt) + '</div>';
+    } else {
+      var periodButtons = '';
+      for (var p = 0; p < chart.periods.length; p++) {
+        var per = chart.periods[p];
+        periodButtons += '<button type="button" class="period-btn' + (per.active ? ' is-active' : '')
+          + '" data-ui-action="set-period" data-period="' + esc(per.id) + '"'
+          + ' aria-pressed="' + (per.active ? 'true' : 'false') + '">'
+          + esc(per.label) + '</button>';
+      }
+      var legendHtml = R.overviewLegend(chart.latest, chart.kind, chart.period);
+      var volumeLegendHtml = R.overviewVolumeLegend(chart.latest);
+
+      leftMainHtml = '<div class="stock-main-col">'
+        + '<section class="terminal-panel stock-hero-panel" data-stock-subtab-panel="price">'
+        + '<div class="chart-toolbar"><div class="period-tabs" role="group" aria-label="时间周期">' + periodButtons + '</div></div>'
+        + '<div class="chart-legend" data-chart-legend aria-label="行情读数">' + legendHtml + '</div>'
+        + '<div class="chart-stage">'
+        + '<div id="overview-chart-slot" class="chart-slot"></div>'
+        + '<div class="volume-pane-overlay" data-volume-overlay role="group" aria-label="成交量柱状图读数">'
+        + '<div class="volume-pane-head"><div class="chart-volume-legend" data-chart-volume-legend aria-label="成交量读数">'
+        + volumeLegendHtml + '</div><span class="volume-pane-title">成交量</span></div></div>'
+        + '<div class="axis-tag axis-time-tag" data-axis-time hidden></div>'
+        + '<div class="axis-tag axis-price-tag chart-price-tag is-flat" data-axis-price data-chart-price-label hidden></div>'
+        + '<div class="axis-tag chart-volume-tag is-flat" data-chart-volume-label hidden></div>'
+        + '</div>'
+        + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(selectedMkt.name) + ' · ' + esc(chart.periodLabel) + '</span>'
+        + '<span>' + esc(chart.count + ' 根行情') + '</span></footer>'
+        + '</section>'
+        + '<section class="terminal-panel stock-position-card">'
+        + '<div class="panel-heading"><div><span class="panel-kicker">MY POSITION</span><h3>我的持仓与风险</h3></div>'
+        + '<span class="panel-tag">' + (selectedPos.qty > 0 ? '已持仓' : '空仓') + '</span></div>'
+        + '<div class="stock-kpi-grid">'
+        + '<div><span>当前持仓</span><strong>' + num(selectedPos.qty) + ' <small>股</small></strong></div>'
+        + '<div><span>持仓均价</span><strong>' + (selectedPos.qty > 0 ? '¥' + num(selectedAvg) : '—') + '</strong></div>'
+        + '<div><span>持仓市值</span><strong>' + esc(multiWan(selectedPos.marketValueYen)) + ' <small>万</small></strong></div>'
+        + '<div><span>未实现盈亏</span><strong class="' + (selectedPos.unrealizedPnlYen > 0 ? 'is-up' : (selectedPos.unrealizedPnlYen < 0 ? 'is-down' : '')) + '">'
+        + (selectedPos.qty > 0 ? esc(multiWan(selectedPos.unrealizedPnlYen)) + ' <small>万</small>' : '—') + '</strong></div>'
+        + '<div><span>实际波动率</span><strong>' + pct(selectedMkt.volatilityBp) + '</strong></div>'
+        + '<div><span>玩家持仓集中度</span><strong>' + pct(selectedMkt.concentrationBp) + '</strong></div>'
+        + '</div></section>'
+        + '</div>';
+    }
 
     return '<div class="stock-desk" data-multi-route="stocks" aria-label="股票交易终端">'
-      + '<div class="stock-chip-strip" role="listbox" aria-label="快速切换股票">' + chipsHtml + '</div>'
-      + '<div class="stock-desk-grid">' + mainDeskHtml + tradeCardHtml + '</div>'
+      + topBarHtml
+      + subtabsHtml
+      + '<div class="stock-desk-grid">' + leftMainHtml + tradeCardHtml + '</div>'
       + '</div>';
   }
 

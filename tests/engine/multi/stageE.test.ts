@@ -18,6 +18,7 @@ function loadDefaultMultiEntry(search = ''): { Game: any; EngineMulti: any; Engi
   const files = [
     'js/overviewMacroData.js',
     'js/overviewHistoryData.js',
+    'js/companyProfiles.js',
     'js/engineV2Mode.js',
     'js/overviewMultiSource.js',
     'js/overviewV2Source.js',
@@ -71,6 +72,7 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
       'js/engine-runtime.js',
       'js/overviewMacroData.js',
       'js/overviewHistoryData.js',
+      'js/companyProfiles.js',
       'js/engineV2Mode.js',
       'js/overviewMultiSource.js',
       'js/overviewSource.js',
@@ -192,12 +194,24 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
 
     const stocksHtml = Game.render.app(state, '', 'stocks', ui);
     expect(stocksHtml).toContain('data-multi-route="stocks"');
+    expect(stocksHtml).toContain('bn-stock-topbar');
+    expect(stocksHtml).toContain('data-ui-action="toggle-stock-picker"');
+    expect(stocksHtml).toContain('data-ui-action="set-stock-subtab"');
     expect(stocksHtml).toContain('8058');
     expect(stocksHtml).not.toContain('7211');
+    expect(stocksHtml).not.toContain('全部已上市标的');
     expect(stocksHtml).toContain('data-action="buyStock"');
-    expect(stocksHtml).toContain('data-ui-action="set-stock-side"');
-    expect(stocksHtml).toContain('data-ui-action="set-stock-pct"');
     expect(stocksHtml).toContain('id="overview-chart-slot"');
+
+    // Dropdown picker renders listed stocks when opened, and Company tab renders overview + shareholders.
+    const stocksPickerHtml = Game.render.app(state, '', 'stocks', { ...ui, stockPickerOpen: true });
+    expect(stocksPickerHtml).toContain('data-stock-picker-popover');
+    expect(stocksPickerHtml).toContain('三菱商事');
+
+    const stocksCompanyHtml = Game.render.app(state, '', 'stocks', { ...ui, stockSubtab: 'company' });
+    expect(stocksCompanyHtml).toContain('data-stock-subtab-panel="company"');
+    expect(stocksCompanyHtml).toContain('三菱商事株式会社');
+    expect(stocksCompanyHtml).toContain('股东总览');
 
     const stocksSellHtml = Game.render.app(state, '', 'stocks', { ...ui, stockSide: 'sell' });
     expect(stocksSellHtml).toContain('data-action="sellStock"');
