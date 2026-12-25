@@ -1,0 +1,9 @@
+contract_id,name,name_en,sector,unit,source_file,date_min,date_max,trading_days,has_volume
+CL,WTI原油期货,WTI Crude Oil Futures,能源,美元/桶,WTI原油期货历史数据.csv,1984-01-03,1990-12-31,1761,true
+GC,黄金期货,Gold Futures,贵金属,美元/盎司,黄金期货历史数据.csv,1984-01-03,1990-12-31,1766,false
+SI,白银期货,Silver Futures,贵金属,美元/盎司,白银期货历史数据.csv,1984-01-03,1990-12-31,1766,false
+ZS,美国大豆期货,US Soybeans Futures,农产品,美分/蒲式耳,美国大豆期货历史数据.csv,1984-01-03,1990-12-31,1776,false
+SB,美国11号糖期货,US Sugar #11 Futures,农产品,美分/磅,美国11号糖期货历史数据.csv,1984-01-03,1990-12-31,1761,false
+RB,RBOB汽油期货,RBOB Gasoline Futures,能源,美元/加仑,RBOB汽油期货历史数据.csv,1984-12-03,1990-12-31,1529,false
+HG,铜期货,COMEX Copper Futures,基本金属,美元/磅,铜期货历史数据.csv,1988-07-29,1990-12-31,612,true
+NG,天然气期货,Henry Hub Natural Gas Futures,能源,美元/百万英热,天然气期货历史数据.csv,1990-04-03,1990-12-31,189,true

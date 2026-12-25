@@ -1,0 +1,6 @@
+pair_id,code,name,unit,source_file,date_min,date_max,trading_days
+USDJPY,USD/JPY,美元 / 日元,日元/美元,USD_JPY历史数据.csv,1984-01-03,1990-12-31,1809
+EURJPY,EUR/JPY,欧元(ECU) / 日元,日元/欧元,EUR_JPY历史数据.csv,1984-01-03,1990-12-31,1799
+EURUSD,EUR/USD,欧元(ECU) / 美元,美元/欧元,EUR_USD历史数据.csv,1984-01-03,1990-12-31,1800
+GBPUSD,GBP/USD,英镑 / 美元,美元/英镑,GBP_USD历史数据.csv,1984-01-03,1990-12-31,1799
+JPYGBP,100JPY/GBP,百日元 / 英镑,英镑/百日元,JPY_GBP历史数据.csv,1984-01-03,1990-12-31,1795

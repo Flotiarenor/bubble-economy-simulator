@@ -322,6 +322,104 @@ try {
   rmSync(zipDir, { recursive: true, force: true });
 }
 
+// ---------------------------------------------------------------------------
+// Daily Futures & FX OHLC(V) (Investing.com Chinese exports, 1984-1990).
+// Some futures contracts launched mid-period historically (e.g. Henry Hub NG 1990-04).
+// ---------------------------------------------------------------------------
+function parseInvestingOhlcFile(fileName) {
+  const resolved = resolveRawFile(fileName);
+  const buffer = readFileSync(resolved.absPath);
+  const table = parseCsv(buffer.toString('utf8'));
+  const header = table[0];
+  const hasVolume = header.includes('交易量');
+  const dateIdx = header.indexOf('日期');
+  const closeIdx = header.indexOf('收盘');
+  const openIdx = header.indexOf('开盘');
+  const highIdx = header.indexOf('高');
+  const lowIdx = header.indexOf('低');
+  const volIdx = header.indexOf('交易量');
+  const chgIdx = header.indexOf('涨跌幅');
+  if (dateIdx < 0 || closeIdx < 0 || openIdx < 0 || highIdx < 0 || lowIdx < 0) {
+    throw new Error(`${fileName}: unexpected Investing OHLC header ${JSON.stringify(header)}`);
+  }
+  const byDate = new Map();
+  for (const cols of table.slice(1)) {
+    const date = isoDate(cols[dateIdx]);
+    const close = numberCell(cols[closeIdx]);
+    const open = numberCell(cols[openIdx]);
+    const rawHigh = numberCell(cols[highIdx]);
+    const rawLow = numberCell(cols[lowIdx]);
+    if (!(open > 0 && close > 0 && rawHigh > 0 && rawLow > 0)) {
+      throw new Error(`${fileName} ${date}: non-positive OHLC price`);
+    }
+    const high = Math.max(rawHigh, open, close);
+    const low = Math.min(rawLow, open, close);
+    const rawVol = hasVolume && volIdx >= 0 ? String(cols[volIdx] ?? '').trim() : '';
+    const volume = rawVol && rawVol !== '-' ? parseVolume(rawVol) : '';
+    const changePct = chgIdx >= 0 ? (numberCell(cols[chgIdx]) ?? '') : '';
+    byDate.set(date, { date, open, high, low, close, volume, changePct });
+  }
+  const rows = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return { resolved, rows, hasVolume };
+}
+
+const FUTURES = [
+  { id: 'CL', name: 'WTI原油期货', nameEn: 'WTI Crude Oil Futures', sector: '能源', unit: '美元/桶', file: 'WTI原油期货历史数据.csv' },
+  { id: 'GC', name: '黄金期货', nameEn: 'Gold Futures', sector: '贵金属', unit: '美元/盎司', file: '黄金期货历史数据.csv' },
+  { id: 'SI', name: '白银期货', nameEn: 'Silver Futures', sector: '贵金属', unit: '美元/盎司', file: '白银期货历史数据.csv' },
+  { id: 'ZS', name: '美国大豆期货', nameEn: 'US Soybeans Futures', sector: '农产品', unit: '美分/蒲式耳', file: '美国大豆期货历史数据.csv' },
+  { id: 'SB', name: '美国11号糖期货', nameEn: 'US Sugar #11 Futures', sector: '农产品', unit: '美分/磅', file: '美国11号糖期货历史数据.csv' },
+  { id: 'RB', name: 'RBOB汽油期货', nameEn: 'RBOB Gasoline Futures', sector: '能源', unit: '美元/加仑', file: 'RBOB汽油期货历史数据.csv' },
+  { id: 'HG', name: '铜期货', nameEn: 'COMEX Copper Futures', sector: '基本金属', unit: '美元/磅', file: '铜期货历史数据.csv' },
+  { id: 'NG', name: '天然气期货', nameEn: 'Henry Hub Natural Gas Futures', sector: '能源', unit: '美元/百万英热', file: '天然气期货历史数据.csv' },
+];
+const futuresAssetRows = [];
+const futuresOhlcvRows = [];
+for (const fut of FUTURES) {
+  const { resolved, rows, hasVolume } = parseInvestingOhlcFile(fut.file);
+  futuresAssetRows.push([
+    fut.id, fut.name, fut.nameEn, fut.sector, fut.unit, fut.file,
+    rows[0].date, rows[rows.length - 1].date, rows.length, hasVolume ? 'true' : 'false',
+  ]);
+  for (const r of rows) {
+    futuresOhlcvRows.push([r.date, fut.id, r.open, r.high, r.low, r.close, r.volume, r.changePct]);
+  }
+  rawInventory.push([resolved.relPath, 'futures', 'daily_ohlcv', 'futures/ohlcv_daily.csv', 'used', `contract_id=${fut.id}`]);
+}
+writeCsv('futures/assets.csv',
+  ['contract_id', 'name', 'name_en', 'sector', 'unit', 'source_file', 'date_min', 'date_max', 'trading_days', 'has_volume'],
+  futuresAssetRows, -1);
+writeCsv('futures/ohlcv_daily.csv',
+  ['date', 'contract_id', 'open', 'high', 'low', 'close', 'volume', 'change_pct'],
+  futuresOhlcvRows, 0);
+
+const FX_PAIRS = [
+  { id: 'USDJPY', code: 'USD/JPY', name: '美元 / 日元', unit: '日元/美元', file: 'USD_JPY历史数据.csv' },
+  { id: 'EURJPY', code: 'EUR/JPY', name: '欧元(ECU) / 日元', unit: '日元/欧元', file: 'EUR_JPY历史数据.csv' },
+  { id: 'EURUSD', code: 'EUR/USD', name: '欧元(ECU) / 美元', unit: '美元/欧元', file: 'EUR_USD历史数据.csv' },
+  { id: 'GBPUSD', code: 'GBP/USD', name: '英镑 / 美元', unit: '美元/英镑', file: 'GBP_USD历史数据.csv' },
+  { id: 'JPYGBP', code: '100JPY/GBP', name: '百日元 / 英镑', unit: '英镑/百日元', file: 'JPY_GBP历史数据.csv' },
+];
+const fxPairRows = [];
+const fxOhlcvRows = [];
+for (const pair of FX_PAIRS) {
+  const { resolved, rows } = parseInvestingOhlcFile(pair.file);
+  fxPairRows.push([
+    pair.id, pair.code, pair.name, pair.unit, pair.file,
+    rows[0].date, rows[rows.length - 1].date, rows.length,
+  ]);
+  for (const r of rows) {
+    fxOhlcvRows.push([r.date, pair.id, r.open, r.high, r.low, r.close, r.changePct]);
+  }
+  rawInventory.push([resolved.relPath, 'fx', 'daily_ohlc', 'fx/ohlcv_daily.csv', 'used', `pair_id=${pair.id}`]);
+}
+writeCsv('fx/pairs.csv',
+  ['pair_id', 'code', 'name', 'unit', 'source_file', 'date_min', 'date_max', 'trading_days'],
+  fxPairRows, -1);
+writeCsv('fx/ohlcv_daily.csv',
+  ['date', 'pair_id', 'open', 'high', 'low', 'close', 'change_pct'],
+  fxOhlcvRows, 0);
+
 // Inventory: account for every raw data file under res/ and res/已处理/.
 const rawEntries = [];
 for (const name of readdirSync(RAW)) {
@@ -342,6 +440,8 @@ for (const entry of rawEntries) {
   if (!rawInventory.some((row) => row[0] === entry.relPath)) {
     if (entry.name === 'map') {
       rawInventory.push([entry.relPath, 'map', 'osm_xml_raw', '', 'deferred', 'OpenHistoricalMap raw OSM XML for offline PNG map rendering']);
+    } else if (entry.name === '日经225指数历史数据.csv') {
+      rawInventory.push([entry.relPath, 'macro', 'nikkei225_secondary', 'macro/observations.csv', 'superseded', 'superseded by FRED NIKKEI225 which covers full 1984 prologue']);
     } else {
       rawInventory.push([entry.relPath, 'unclassified', basename(entry.name), '', 'inbox_candidate', 'not mapped; move/convert manually']);
     }

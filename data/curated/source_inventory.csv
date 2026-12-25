@@ -10,6 +10,13 @@ res/9501历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asse
 res/9502历史数据 (1).csv,equities,daily_ohlcv_alias,equities/ohlcv_daily.csv,duplicate_alias,asset_id=9502; identical SHA-256 to 9502历史数据.csv
 res/9502历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=9502
 res/9503历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=9503
+res/白银期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=SI
+res/黄金期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=GC
+res/美国11号糖期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=SB
+res/美国大豆期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=ZS
+res/日经225指数历史数据.csv,macro,nikkei225_secondary,macro/observations.csv,superseded,superseded by FRED NIKKEI225 which covers full 1984 prologue
+res/天然气期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=NG
+res/铜期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=HG
 res/已处理/5401历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=5401
 res/已处理/6752历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6752
 res/已处理/6758历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6758
@@ -35,4 +42,11 @@ res/已处理/LRUNTTTTJPM156S.csv,macro,fred_series,macro/observations.csv;macro
 res/已处理/MYAGM2JPM189S.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=MYAGM2JPM189S
 res/已处理/NIKKEI225.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=NIKKEI225
 res/已处理/QJPN628BIS.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=QJPN628BIS
+res/EUR_JPY历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=EURJPY
+res/EUR_USD历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=EURUSD
+res/GBP_USD历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=GBPUSD
+res/JPY_GBP历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=JPYGBP
 res/map,map,osm_xml_raw,,deferred,OpenHistoricalMap raw OSM XML for offline PNG map rendering
+res/RBOB汽油期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=RB
+res/USD_JPY历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=USDJPY
+res/WTI原油期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=CL
