@@ -180,6 +180,8 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     const ui = Game.overview.defaultUi(state);
 
     const overviewHtml = Game.render.app(state, '', 'overview', ui);
+    expect(overviewHtml).toContain('bn-stock-topbar is-overview');
+    expect(overviewHtml).toContain('img/icons/companies/8058.svg');
     expect(overviewHtml).toContain('股票综合指数');
     expect(overviewHtml).toContain('结算下一月');
     expect(overviewHtml).not.toContain('引擎结算价月线');

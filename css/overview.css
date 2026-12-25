@@ -4381,3 +4381,80 @@ button {
   border-radius: 4px;
   background: linear-gradient(90deg, rgba(240, 185, 11, 0.55), var(--mkt-yellow));
 }
+
+
+/* ---------------------------------------------------------------------------
+   Company SVG Logo Badges & Overview Compact Header Alignment
+   --------------------------------------------------------------------------- */
+.asset-avatar.has-logo {
+  background: #f4f6f9;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 4px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.asset-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.asset-logo-slot.has-logo {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  border-radius: 999px;
+  background: #f4f6f9;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 2.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.picker-item-left-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.picker-item-logo {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  border-radius: 999px;
+  background: #f4f6f9;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.bn-stock-topbar.is-overview {
+  padding: 2px 2px 12px;
+  border-bottom: 1px solid var(--mkt-line);
+  margin-bottom: 8px;
+}
+
+.bn-overview-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bn-overview-title h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: 700;
+  color: var(--mkt-text);
+  white-space: nowrap;
+}

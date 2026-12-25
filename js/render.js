@@ -348,12 +348,21 @@
       + '</div></div></div>';
   }
 
+  function companyLogoUrl(code) {
+    if (typeof code !== 'string') return null;
+    return /^\d{4}$/.test(code) ? ('img/icons/companies/' + code + '.svg') : null;
+  }
+
   function renderAssetRow(item) {
+    var logoUrl = item ? companyLogoUrl(item.key) : null;
+    var logoHtml = logoUrl
+      ? '<span class="asset-logo-slot has-logo" aria-hidden="true"><img class="asset-logo-img" src="' + esc(logoUrl) + '" alt="" loading="lazy"></span>'
+      : '<span class="asset-logo-slot" aria-hidden="true"></span>';
     return '<button type="button" class="asset-row' + (item.selected ? ' is-selected' : '')
       + '" data-ui-action="select-asset" data-asset-key="' + esc(item.key) + '"'
       + ' title="' + esc(item.name + ' · ' + item.sector) + '"'
       + ' aria-pressed="' + (item.selected ? 'true' : 'false') + '">'
-      + '<span class="asset-main"><span class="asset-logo-slot" aria-hidden="true"></span>'
+      + '<span class="asset-main">' + logoHtml
       + '<span class="asset-copy"><span class="asset-name">' + esc(item.name) + '</span>'
       + '<span class="asset-code">' + esc(item.code) + '</span></span></span>'
       + '<span class="asset-price">' + esc(O.formatNumber(item.price)) + '</span>'
@@ -363,6 +372,13 @@
 
   function renderAssetAvatar(asset, sizeClass) {
     var tone = esc(asset.sectorTone || 'neutral');
+    var logoUrl = asset && asset.kind === 'stock' ? companyLogoUrl(asset.key || asset.ticker || asset.code) : null;
+    if (logoUrl) {
+      var logoCls = 'asset-avatar is-stock has-logo tone-' + tone + (sizeClass ? ' ' + sizeClass : '');
+      return '<span class="' + logoCls + '" aria-hidden="true">'
+        + '<img class="asset-logo-img" src="' + esc(logoUrl) + '" alt="" loading="lazy">'
+        + '</span>';
+    }
     var cls = 'asset-avatar is-' + esc(asset.kind || asset.avatar || 'stock') + ' tone-' + tone
       + (sizeClass ? ' ' + sizeClass : '');
     if (asset.kind === 'stock' || asset.kind === 'commodity' || asset.kind === 'fx' || asset.kind === 'credit') {
@@ -617,18 +633,56 @@
       + '<span class="panel-tag">' + esc(header.actName.replace(/^Act\s*\d+\s*·\s*/, '')) + '</span></div>'
       + '<div class="economy-groups">' + economyGroups + '</div></section>';
 
+    var chartHeaderHtml = '';
+    if (chart.engineMulti) {
+      var latestRec = chart.latest || null;
+      var volRec = latestRec && latestRec.volume > 0
+        ? latestRec
+        : (chart.records && chart.records.length > 1 ? chart.records[chart.records.length - 2] : null);
+      var ovChangeAmount = assetHeader.monthChange.amount == null ? '' : O.formatSignedNumber(assetHeader.monthChange.amount);
+      var ovTone = toneClass(assetHeader.monthChange.tone);
+      var ovTitle = asset.kind === 'stock' ? asset.code : asset.name;
+      var ovSub = asset.kind === 'stock'
+        ? (asset.name + (asset.sector ? ' · ' + asset.sector : ''))
+        : (codeLabel + (asset.sector ? ' · ' + asset.sector : ''));
+      var ovPricePrefix = asset.kind === 'stock' ? '¥' : '';
+      chartHeaderHtml = '<header class="bn-stock-topbar is-overview">'
+        + '<div class="bn-stock-identity">'
+        + '<div class="bn-stock-avatar">' + renderAssetAvatar(asset, 'is-circle') + '</div>'
+        + '<div class="bn-overview-title">'
+        + '<h2 id="overview-chart-title">' + esc(ovTitle) + '</h2>'
+        + '<span class="bn-stock-name-sub">' + esc(ovSub) + '</span>'
+        + '</div></div>'
+        + '<div class="bn-stock-price-block">'
+        + '<div class="bn-price-line"><strong>' + ovPricePrefix + esc(O.formatNumber(assetHeader.value)) + '</strong>'
+        + '<span class="bn-price-change ' + ovTone + '">'
+        + (ovChangeAmount ? esc(ovChangeAmount) + ' ' : '') + quoteChange + '</span></div>'
+        + '<div class="bn-price-meta">' + esc(assetHeader.unit) + ' · ' + esc(header.monthLabel) + '</div>'
+        + '</div>'
+        + '<div class="bn-stock-metrics" aria-label="关键行情指标">'
+        + '<div><span>最高</span><strong>' + (latestRec ? ovPricePrefix + esc(O.formatNumber(latestRec.high)) : '—') + '</strong></div>'
+        + '<div><span>最低</span><strong>' + (latestRec ? ovPricePrefix + esc(O.formatNumber(latestRec.low)) : '—') + '</strong></div>'
+        + '<div><span>开盘</span><strong>' + (latestRec ? ovPricePrefix + esc(O.formatNumber(latestRec.open)) : '—') + '</strong></div>'
+        + '<div><span>成交量</span><strong>' + (volRec && volRec.volume > 0 ? esc(O.formatCompact(volRec.volume)) : '—') + '</strong></div>'
+        + '<div><span>成交额</span><strong>' + (volRec && volRec.turnover > 0 ? esc(O.formatCompact(volRec.turnover)) : '—') + '</strong></div>'
+        + '</div>'
+        + '</header>';
+    } else {
+      chartHeaderHtml = '<header class="asset-head">'
+        + '<div class="asset-head-main">' + renderAssetAvatar(asset, 'is-large')
+        + '<div class="asset-title-block"><div class="asset-code-line"><span>' + esc(codeLabel) + '</span>'
+        + '<em>' + esc(asset.sector) + '</em></div>'
+        + '<h2 id="overview-chart-title">' + esc(asset.name) + '</h2>'
+        + '<p class="asset-subtitle">' + esc(headSubtitle) + '</p></div></div>'
+        + '<div class="asset-head-quote"><div class="asset-price-line"><strong>' + esc(O.formatNumber(assetHeader.value)) + '</strong>'
+        + '<span class="quote-unit">' + esc(assetHeader.unit) + '</span></div>'
+        + '<div class="asset-head-change"><span class="quote-change ' + toneClass(assetHeader.monthChange.tone) + '">' + quoteChange + '</span>'
+        + '<span class="quote-caption">' + esc(assetHeader.monthLabel) + '涨跌</span></div></div></header>'
+        + '<div class="asset-stat-strip" aria-label="本月行情统计">' + assetStats + '</div>';
+    }
+
     var chartHtml = '<section class="terminal-panel chart-panel" aria-labelledby="overview-chart-title">'
-      + '<header class="asset-head">'
-      + '<div class="asset-head-main">' + renderAssetAvatar(asset, 'is-large')
-      + '<div class="asset-title-block"><div class="asset-code-line"><span>' + esc(codeLabel) + '</span>'
-      + '<em>' + esc(asset.sector) + '</em></div>'
-      + '<h2 id="overview-chart-title">' + esc(asset.name) + '</h2>'
-      + '<p class="asset-subtitle">' + esc(headSubtitle) + '</p></div></div>'
-      + '<div class="asset-head-quote"><div class="asset-price-line"><strong>' + esc(O.formatNumber(assetHeader.value)) + '</strong>'
-      + '<span class="quote-unit">' + esc(assetHeader.unit) + '</span></div>'
-      + '<div class="asset-head-change"><span class="quote-change ' + toneClass(assetHeader.monthChange.tone) + '">' + quoteChange + '</span>'
-      + '<span class="quote-caption">' + esc(assetHeader.monthLabel) + '涨跌</span></div></div></header>'
-      + '<div class="asset-stat-strip" aria-label="本月行情统计">' + assetStats + '</div>'
+      + chartHeaderHtml
       + '<div class="chart-toolbar"><div class="period-tabs" role="group" aria-label="时间周期">' + periodButtons + '</div>'
       + (chart.engineMulti
         ? ''
@@ -954,12 +1008,15 @@
       var itemChBp = itemSummary && itemSummary.month ? itemSummary.month.changeBp : 0;
       var itemTone = toneClass(O.bpTone(itemChBp));
       var isSel = mkt.assetId === selectedKey;
+      var pickerLogo = companyLogoUrl(mkt.assetId);
       pickerItemsHtml += '<button type="button" class="stock-picker-item' + (isSel ? ' is-selected' : '') + '"'
         + ' data-ui-action="select-stock" data-asset-key="' + esc(mkt.assetId) + '">'
+        + '<span class="picker-item-left-wrap">'
+        + (pickerLogo ? '<span class="picker-item-logo"><img class="asset-logo-img" src="' + esc(pickerLogo) + '" alt="" loading="lazy"></span>' : '')
         + '<span class="picker-item-left">'
         + '<strong>' + esc(mkt.ticker) + (pos.qty > 0 ? '<i class="picker-pos-dot" title="已持仓"></i>' : '') + '</strong>'
         + '<small>' + esc(mkt.name) + (mkt.sector ? ' · ' + esc(mkt.sector) : '') + '</small>'
-        + '</span>'
+        + '</span></span>'
         + '<span class="picker-item-right">'
         + '<b>¥' + num(mkt.priceYen) + '</b>'
         + '<em class="' + itemTone + '">' + signedChange(itemChBp) + '</em>'
