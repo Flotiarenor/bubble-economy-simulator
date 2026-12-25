@@ -1,38 +1,73 @@
 (function (G) {
   'use strict';
 
-  // Runtime mode switch for the v2 terminal preview. The new engine runtime is
-  // built separately (public/engine-v2/runtime.js -> window.EngineV2) and this
-  // file only holds the page-level mode + tiny browser glue. Mutations still go
-  // exclusively through EngineV2.dispatch(state, command, expectedRevision).
-  var active = false;
+  // Runtime mode switch for the terminal shell.
+  // - Default on index.html (where legacy scripts are no longer loaded) is
+  //   'multi' (src/engine/multi -> window.EngineMulti).
+  // - ?engine=v2 selects the frozen Phase 1 single-asset preview (window.EngineV2).
+  // - ?engine=legacy (or a test sandbox that explicitly loads legacy scripts
+  //   without ?engine=multi) keeps the archived legacy path runnable.
+  var currentMode = 'legacy';
 
   function runtime() {
     return typeof window !== 'undefined' && window.EngineV2 ? window.EngineV2 : null;
   }
 
+  function multiRuntime() {
+    return typeof window !== 'undefined' && window.EngineMulti ? window.EngineMulti : null;
+  }
+
+  function hasLegacyRuntime() {
+    return !!(G.state && typeof G.state.initState === 'function');
+  }
+
   function detectFromLocation(locationLike) {
     var loc = locationLike;
     if (!loc && typeof window !== 'undefined') loc = window.location;
-    if (!loc || typeof loc.search !== 'string') return 'legacy';
-    var match = /(?:^|[?&])engine=([^&]*)/.exec(loc.search);
-    if (!match) return 'legacy';
-    var value = match[1];
-    try { value = decodeURIComponent(value); } catch (_) {}
-    return value === 'v2' ? 'v2' : 'legacy';
+    if (loc && typeof loc.search === 'string') {
+      var match = /(?:^|[?&])engine=([^&]*)/.exec(loc.search);
+      if (match) {
+        var value = match[1];
+        try { value = decodeURIComponent(value); } catch (_) {}
+        if (value === 'v2') return 'v2';
+        if (value === 'multi') return 'multi';
+        if (value === 'legacy') return 'legacy';
+      }
+    }
+    if (!hasLegacyRuntime() && multiRuntime()) return 'multi';
+    return 'legacy';
   }
 
   function setMode(mode) {
-    active = mode === 'v2' && !!runtime();
-    return active ? 'v2' : 'legacy';
+    if (mode === 'multi' && multiRuntime()) {
+      currentMode = 'multi';
+    } else if (mode === 'v2' && runtime()) {
+      currentMode = 'v2';
+    } else if (hasLegacyRuntime()) {
+      currentMode = 'legacy';
+    } else if (multiRuntime()) {
+      currentMode = 'multi';
+    } else if (runtime()) {
+      currentMode = 'v2';
+    } else {
+      currentMode = 'legacy';
+    }
+    return currentMode;
+  }
+
+  function getMode() {
+    return currentMode;
   }
 
   function isActive() {
-    return active;
+    return currentMode === 'v2';
   }
 
-  // Engine v2 GameState has a schemaVersion + monthIndex + market and none of
-  // the legacy run-time fields. This predicate never reads legacy state.
+  function isMultiActive() {
+    return currentMode === 'multi';
+  }
+
+  // Phase 1 single-asset EngineV2 GameState (schemaVersion 1).
   function isV2State(state) {
     return !!(state && typeof state === 'object'
       && state.schemaVersion === 1
@@ -43,10 +78,23 @@
       && !state.metrics);
   }
 
-  // A v2 state can be recognized even when the provider is called directly
-  // from tests without main.js having activated the mode.
+  // Multi-asset EngineMulti GameState (schemaVersion 2).
+  function isMultiState(state) {
+    return !!(state && typeof state === 'object'
+      && state.schemaVersion === 2
+      && typeof state.turnIndex === 'number'
+      && typeof state.cashYen === 'number'
+      && state.scenario && state.markets && state.positions && state.land
+      && Array.isArray(state.contracts)
+      && !state.metrics);
+  }
+
   function isV2Context(state) {
-    return isV2State(state) || (active && !!runtime());
+    return isV2State(state) || (currentMode === 'v2' && !!runtime());
+  }
+
+  function isMultiContext(state) {
+    return isMultiState(state) || (currentMode === 'multi' && !!multiRuntime());
   }
 
   function createInitialState() {
@@ -55,11 +103,30 @@
     return rt.createGame(rt.defaultPhase1Config);
   }
 
+  function createMultiInitialState() {
+    var rt = multiRuntime();
+    if (!rt) throw new Error('EngineMulti runtime 未加载');
+    return rt.createGame(rt.LEGACY72_SCENARIO);
+  }
+
   var ERROR_TEXT = {
-    GAME_OVER: '本局已结束，不能继续结算。',
+    GAME_OVER: '本局已结束，不能继续结算或交易。',
     STALE_REVISION: '页面状态已过期，请重试。',
     INVALID_COMMAND_ID: '操作编号无效，请重试。',
     INVALID_REVISION: '内部版本号无效，请重试。',
+    INVALID_QUANTITY: '请输入大于 0 的整数数量。',
+    INVALID_AMOUNT: '请输入大于 0 的整数金额。',
+    INSUFFICIENT_CASH: '当前现金不足，无法完成操作。',
+    INSUFFICIENT_POSITION: '持仓股数不足，无法卖出。',
+    INSUFFICIENT_CREDIT: '超出该抵押池或授信产品的当前可借额度。',
+    NO_LIQUIDITY: '当前市场深度不足，无法成交。',
+    LAND_ALREADY_OWNED: '该地块已持有，不能重复购买。',
+    LAND_NOT_OWNED: '未持有该地块，无法出售。',
+    NOT_A_LOAN_PRODUCT: '该产品是服务窗口，不是贷款产品。',
+    UNKNOWN_CONTRACT: '未找到指定贷款合同。',
+    CONTRACT_CLOSED: '该贷款合同已结清。',
+    OVERPAYMENT: '还款金额超出该合同当前应还余额。',
+    NEWS_LOCKED: '该公告尚未到解锁回合。',
     OVERFLOW: '金额或数量超出引擎安全整数范围。',
     MONEY_LIMIT: '金额超过引擎技术上限。',
     QUANTITY_LIMIT: '数量超过引擎技术上限。'
@@ -77,11 +144,17 @@
   G.engineV2Mode = {
     detectFromLocation: detectFromLocation,
     setMode: setMode,
+    getMode: getMode,
     isActive: isActive,
+    isMultiActive: isMultiActive,
     isV2State: isV2State,
+    isMultiState: isMultiState,
     isV2Context: isV2Context,
+    isMultiContext: isMultiContext,
     runtime: runtime,
+    multiRuntime: multiRuntime,
     createInitialState: createInitialState,
+    createMultiInitialState: createMultiInitialState,
     formatError: formatError
   };
 })(window.Game = window.Game || {});

@@ -1,0 +1,210 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import vm from 'node:vm';
+import { build } from 'esbuild';
+import { beforeAll, describe, expect, test } from 'vitest';
+
+const root = process.cwd();
+
+let runtimeCode = '';
+let sandboxEnv: { Game: any; EngineMulti: any; EngineV2: any };
+
+function loadDefaultMultiEntry(search = ''): { Game: any; EngineMulti: any; EngineV2: any } {
+  const sandbox: any = { console, structuredClone, location: { search } };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+
+  // Exact script list loaded by index.html (ZERO legacy engine scripts).
+  const files = [
+    'js/engineV2Mode.js',
+    'js/overviewMultiSource.js',
+    'js/overviewV2Source.js',
+    'js/overviewSource.js',
+    'js/overview.js',
+    'js/render.js',
+    'js/main.js',
+  ];
+  vm.runInContext(runtimeCode, sandbox, { filename: 'public/engine-v2/runtime.js' });
+  for (const file of files) {
+    vm.runInContext(readFileSync(resolve(root, file), 'utf8'), sandbox, { filename: file });
+  }
+  return { Game: sandbox.Game, EngineMulti: sandbox.EngineMulti, EngineV2: sandbox.EngineV2 };
+}
+
+beforeAll(async () => {
+  const runtimePath = resolve(root, 'public/engine-v2/runtime.js');
+  if (existsSync(runtimePath)) {
+    runtimeCode = readFileSync(runtimePath, 'utf8');
+  } else {
+    const result = await build({
+      entryPoints: [resolve(root, 'src/bridge/browser.ts')],
+      bundle: true,
+      format: 'iife',
+      platform: 'browser',
+      target: 'es2020',
+      minify: true,
+      legalComments: 'none',
+      write: false,
+    });
+    runtimeCode = result.outputFiles[0]!.text;
+  }
+  sandboxEnv = loadDefaultMultiEntry('');
+});
+
+describe('Stage E — Multi-asset product UI integration and legacy runtime retirement', () => {
+  test('index.html stops loading legacy engine scripts and loads the multi-asset runtime', () => {
+    const html = readFileSync(resolve(root, 'index.html'), 'utf8');
+    for (const retired of [
+      'js/balance.js',
+      'js/assets.js',
+      'js/state.js',
+      'js/simulate.js',
+      'js/actions.js',
+      'js/marketFixedData.js',
+      'js/marketData.js',
+    ]) {
+      expect(html, retired).not.toContain(retired);
+    }
+    for (const required of [
+      'engine-v2/runtime.js',
+      'js/engineV2Mode.js',
+      'js/overviewMultiSource.js',
+      'js/overviewSource.js',
+      'js/overview.js',
+      'js/render.js',
+      'js/main.js',
+    ]) {
+      expect(html, required).toContain(required);
+    }
+  });
+
+  test('default entry boots EngineMulti with no legacy scripts and exposes only public API', () => {
+    const { Game, EngineMulti } = sandboxEnv;
+    expect(Object.isFrozen(EngineMulti)).toBe(true);
+    for (const pub of ['createGame', 'dispatch', 'getView', 'serializeState', 'deserializeState', 'LEGACY72_SCENARIO']) {
+      expect(EngineMulti[pub], pub).toBeDefined();
+    }
+    for (const internal of [
+      'executeAssetOrder',
+      'buyLandParcel',
+      'sellLandParcel',
+      'borrowFromProduct',
+      'repayContract',
+      'settleMonthCloseCredit',
+      'refreshAssetMarketAtClose',
+      'refreshLandMarketAtClose',
+    ]) {
+      expect(EngineMulti[internal], internal).toBeUndefined();
+    }
+
+    expect(Game.state).toBeUndefined();
+    expect(Game.actions).toBeUndefined();
+    expect(Game.marketData).toBeUndefined();
+    expect(Game.main.getEngineMode()).toBe('multi');
+
+    const state = Game.main.getState();
+    expect(state.schemaVersion).toBe(2);
+    expect(state.turnIndex).toBe(0);
+    expect(state.cashYen).toBe(10_000_000);
+
+    const SRC = Game.overviewSource;
+    expect(SRC.describe().provider).toBe('Game.engineMulti');
+    expect(SRC.getTabs(state)).toEqual([
+      { id: 'stocks', label: '股票' },
+      { id: 'land', label: '地产' },
+    ]);
+    expect(SRC.getAssets(state)).toHaveLength(22);
+    expect(SRC.getPeriods(state)).toEqual([{ id: '1M', label: '月线', kind: 'candle' }]);
+  });
+
+  test('renders all five product routes (overview, assets, stocks, land, loans) cleanly without legacy ledgers', () => {
+    const { Game } = sandboxEnv;
+    const state = Game.main.getState();
+    const ui = Game.overview.defaultUi(state);
+
+    const overviewHtml = Game.render.app(state, '', 'overview', ui);
+    expect(overviewHtml).toContain('data-engine-multi-badge');
+    expect(overviewHtml).toContain('股票综合指数');
+    expect(overviewHtml).toContain('结算下一月');
+    expect(overviewHtml).not.toContain('借新还息');
+    expect(overviewHtml).not.toContain('土地账面');
+
+    const assetsHtml = Game.render.app(state, '', 'assets', ui);
+    expect(assetsHtml).toContain('data-multi-route="assets"');
+    expect(assetsHtml).toContain('我的资产');
+    expect(assetsHtml).not.toContain('土地账面');
+
+    const stocksHtml = Game.render.app(state, '', 'stocks', ui);
+    expect(stocksHtml).toContain('data-multi-route="stocks"');
+    expect(stocksHtml).toContain('S-001');
+    expect(stocksHtml).toContain('data-action="buyStock"');
+    expect(stocksHtml).toContain('data-action="sellStock"');
+
+    const landHtml = Game.render.app(state, '', 'land', ui);
+    expect(landHtml).toContain('data-multi-route="land"');
+    expect(landHtml).toContain('L-001');
+    expect(landHtml).toContain('data-action="buyLand"');
+    expect(landHtml).toContain('data-action="sellLandService"');
+    expect(landHtml).not.toContain('公示中');
+
+    const loansHtml = Game.render.app(state, '', 'loans', ui);
+    expect(loansHtml).toContain('data-multi-route="loans"');
+    expect(loansHtml).toContain('B-001');
+    expect(loansHtml).toContain('B-002');
+    expect(loansHtml).toContain('B-004');
+    expect(loansHtml).toContain('data-action="borrow"');
+    expect(loansHtml).toContain('data-action="repay"');
+    expect(loansHtml).toContain('data-action="repayFull"');
+    expect(loansHtml).not.toContain('借新还息');
+  });
+
+  test('executes end-to-end multi-asset gameplay via public dispatch and updates overview & route views', () => {
+    const { Game, EngineMulti } = sandboxEnv;
+    let state = EngineMulti.createGame(EngineMulti.LEGACY72_SCENARIO);
+    let seq = 0;
+    const step = (cmd: Record<string, unknown>) => {
+      seq += 1;
+      const res = EngineMulti.dispatch(
+        state,
+        { ...cmd, commandId: `stage-e-${seq}`, expectedRevision: state.revision },
+        state.revision,
+      );
+      expect(res.ok, `${cmd.type}: ${res.ok ? '' : res.error.message}`).toBe(true);
+      state = res.state;
+    };
+
+    // Buy stock, buy affordable land L-007 (3M yen), borrow from B-004 & B-002, mark news read, advance month.
+    step({ type: 'BuyAsset', assetId: 'S-001', qty: 3 });
+    step({ type: 'BuyLand', parcelId: 'L-007' });
+    step({ type: 'Borrow', productId: 'B-004', amountYen: 400_000 });
+    step({ type: 'Borrow', productId: 'B-002', amountYen: 500_000 });
+    step({ type: 'MarkNewsRead', newsId: 'N-001' });
+    step({ type: 'AdvanceMonth' });
+
+    const view = EngineMulti.getView(state);
+    expect(view.turnIndex).toBe(1);
+    expect(view.unreadNewsCount).toBe(0);
+    expect(view.contracts.length).toBeGreaterThanOrEqual(2);
+
+    // Repay first contract partially, then sell L-007 via B-003 service (must not create a loan contract).
+    const contractsBefore = view.contracts.length;
+    const firstContract = view.contracts[0]!;
+    step({ type: 'Repay', contractId: firstContract.contractId, amountYen: 50_000 });
+    step({ type: 'ExecuteService', productId: 'B-003', parcelId: 'L-007' });
+
+    const viewAfter = EngineMulti.getView(state);
+    expect(viewAfter.contracts).toHaveLength(contractsBefore);
+    expect(viewAfter.land.find((p: any) => p.parcelId === 'L-007').owned).toBe(false);
+
+    // Overview model reflects 2 monthly bars and stays read-only.
+    const beforeBuild = JSON.stringify(state);
+    const model = Game.overview.buildModel(state, Game.overview.defaultUi(state));
+    expect(model.header).toMatchObject({ round: 2, turns: 72, monthLabel: '1985-02', engineMulti: true });
+    expect(model.chart.count).toBe(2);
+    expect(JSON.stringify(state)).toBe(beforeBuild);
+
+    // Loans route renders real contract IDs.
+    const loansHtml = Game.render.app(state, '', 'loans', model.ui);
+    expect(loansHtml).toContain(firstContract.contractId);
+  });
+});

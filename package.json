@@ -2,7 +2,7 @@
   "name": "bubble-economy-simulator",
   "version": "0.0.0",
   "private": true,
-  "description": "Single-player Japanese bubble economy simulator. The browser entry runs the Phase 1 TypeScript engine; the legacy prototype stays archived for reference.",
+  "description": "Single-player Japanese bubble economy simulator. The default browser entry runs the multi-asset TypeScript engine; the legacy prototype stays archived for reference.",
   "scripts": {
     "build:runtime": "node scripts/build-engine-runtime.mjs",
     "predev": "npm run build:runtime",

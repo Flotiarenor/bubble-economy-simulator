@@ -5,17 +5,21 @@
   var sim = G.sim;
   var S = G.state;
 
-  // ?engine=v2 previews the Phase 1 TypeScript engine through the same v2
-  // terminal. Default (no parameter) remains the accepted legacy path.
+  // Runtime mode selection:
+  // - Default on index.html (legacy scripts removed) is 'multi' (EngineMulti).
+  // - ?engine=v2 previews the frozen Phase 1 single-asset engine.
+  // - Legacy archived scripts stay runnable when explicitly loaded in tests.
   var engineV2ModeApi = G.engineV2Mode || null;
   var engineV2Mode = engineV2ModeApi
     ? engineV2ModeApi.setMode(engineV2ModeApi.detectFromLocation())
     : 'legacy';
   function isEngineV2() { return engineV2Mode === 'v2'; }
+  function isEngineMulti() { return engineV2Mode === 'multi'; }
   var engineV2CommandSeq = 0;
 
-  // The real game start from SPEC.md. The dev benchmark uses a separate clone.
-  var gameState = isEngineV2() ? engineV2ModeApi.createInitialState() : S.initState(B.defaultSeed);
+  var gameState = isEngineMulti()
+    ? engineV2ModeApi.createMultiInitialState()
+    : (isEngineV2() ? engineV2ModeApi.createInitialState() : S.initState(B.defaultSeed));
   var uiNotice = '';
   var activeView = 'overview';
   var overviewUi = G.overview.defaultUi(gameState);
@@ -736,7 +740,9 @@
       appRoot.innerHTML = G.render.app(gameState, uiNotice, activeView, overviewUi);
       var v2State = !!(G.overviewSource && typeof G.overviewSource.isV2State === 'function'
         && G.overviewSource.isV2State(gameState));
-      var terminal = activeView === 'overview' && (v2State
+      var multiState = !!(G.overviewSource && typeof G.overviewSource.isMultiState === 'function'
+        && G.overviewSource.isMultiState(gameState));
+      var terminal = activeView === 'overview' && ((v2State || multiState)
         ? !gameState.ended
         : (!gameState.over && !gameState.flags.interestShort));
       appRoot.setAttribute('data-shell', terminal ? 'overview' : 'page');
@@ -817,7 +823,149 @@
     }
   }
 
+  function nextMultiCommandId() {
+    engineV2CommandSeq += 1;
+    return 'ui-multi-' + Date.now().toString(36) + '-' + engineV2CommandSeq;
+  }
+
+  // Multi-asset engine mutation path: ALL browser state changes go exclusively
+  // through EngineMulti.dispatch(state, command, expectedRevision).
+  function dispatchMultiCommand(commandBody) {
+    var rt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+    if (!rt) {
+      uiNotice = '多资产新引擎运行时未加载，无法执行操作。';
+      renderApp();
+      return false;
+    }
+    var command = Object.assign({}, commandBody, {
+      commandId: nextMultiCommandId(),
+      expectedRevision: gameState.revision
+    });
+    try {
+      var result = rt.dispatch(gameState, command, gameState.revision);
+      if (!result || !result.ok) {
+        uiNotice = G.engineV2Mode.formatError(result && result.error
+          ? result.error : { code: 'UNKNOWN', message: 'dispatch 返回了无效结果' });
+        if (result && result.state) gameState = result.state;
+        renderApp();
+        return false;
+      }
+      gameState = result.state;
+      uiNotice = '';
+      renderApp();
+      return true;
+    } catch (error) {
+      console.error(error);
+      uiNotice = '新引擎执行异常：' + (error && error.message ? error.message : error);
+      renderApp();
+      return false;
+    }
+  }
+
+  function wanInputToYen(id) {
+    var wan = readNumber(id);
+    if (!Number.isFinite(wan) || wan <= 0) return NaN;
+    return Math.round(wan * 10000);
+  }
+
+  function handleMultiAction(action) {
+    switch (action) {
+      case 'settleTurn':
+        dispatchMultiCommand({ type: 'AdvanceMonth' });
+        return;
+      case 'buyStock':
+        dispatchMultiCommand({
+          type: 'BuyAsset',
+          assetId: readValue('stock-ticker'),
+          qty: readNumber('stock-qty')
+        });
+        return;
+      case 'sellStock':
+        dispatchMultiCommand({
+          type: 'SellAsset',
+          assetId: readValue('stock-ticker'),
+          qty: readNumber('stock-qty')
+        });
+        return;
+      case 'buyLand':
+        dispatchMultiCommand({
+          type: 'BuyLand',
+          parcelId: readValue('land-buy-id')
+        });
+        return;
+      case 'sellLand':
+        dispatchMultiCommand({
+          type: 'SellLand',
+          parcelId: readValue('land-sell-id')
+        });
+        return;
+      case 'sellLandService':
+        dispatchMultiCommand({
+          type: 'ExecuteService',
+          productId: 'B-003',
+          parcelId: readValue('land-sell-id')
+        });
+        return;
+      case 'borrow':
+        dispatchMultiCommand({
+          type: 'Borrow',
+          productId: readValue('loan-product-id'),
+          amountYen: wanInputToYen('loan-borrow-amount')
+        });
+        return;
+      case 'repay':
+        dispatchMultiCommand({
+          type: 'Repay',
+          contractId: readValue('loan-repay-contract'),
+          amountYen: wanInputToYen('loan-repay-amount')
+        });
+        return;
+      case 'repayFull': {
+        var contractId = readValue('loan-repay-contract');
+        var rt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+        if (!rt || !contractId) {
+          uiNotice = '未选择可结清的合同。';
+          renderApp();
+          return;
+        }
+        var view = rt.getView(gameState);
+        var target = null;
+        for (var i = 0; i < view.contracts.length; i++) {
+          if (view.contracts[i].contractId === contractId) {
+            target = view.contracts[i];
+            break;
+          }
+        }
+        if (!target || target.status === 'closed') {
+          uiNotice = '所选合同不存在或已结清。';
+          renderApp();
+          return;
+        }
+        dispatchMultiCommand({
+          type: 'Repay',
+          contractId: contractId,
+          amountYen: target.principalYen + target.unpaidInterestYen
+        });
+        return;
+      }
+      case 'restart':
+        gameState = G.engineV2Mode.createMultiInitialState();
+        uiNotice = '';
+        activeView = 'overview';
+        overviewUi = G.overview.defaultUi(gameState);
+        renderApp();
+        return;
+      default:
+        uiNotice = '未知操作：' + action;
+        renderApp();
+    }
+  }
+
   function handleAction(action) {
+    if (isEngineMulti()) {
+      handleMultiAction(action);
+      return;
+    }
     if (isEngineV2()) {
       if (action === 'settleTurn') { settleEngineV2Month(); return; }
       if (action === 'restart') {
@@ -971,6 +1119,13 @@
           renderApp();
           return true;
         case 'mark-news':
+          if (isEngineMulti()) {
+            dispatchMultiCommand({
+              type: 'MarkNewsRead',
+              newsId: target.getAttribute('data-news-id')
+            });
+            return true;
+          }
           if (isEngineV2()) {
             uiNotice = '新引擎预览的消息是只读引擎事件，已读状态不可更改。';
             renderApp();
@@ -979,6 +1134,18 @@
           applyResult(G.actions.markNewsRead(gameState, target.getAttribute('data-news-id')));
           return true;
         case 'mark-all-news':
+          if (isEngineMulti()) {
+            var multiRt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+            if (multiRt) {
+              var newsList = multiRt.getView(gameState).news || [];
+              for (var ni = 0; ni < newsList.length; ni++) {
+                if (!newsList[ni].read) {
+                  if (!dispatchMultiCommand({ type: 'MarkNewsRead', newsId: newsList[ni].id })) break;
+                }
+              }
+            }
+            return true;
+          }
           if (isEngineV2()) {
             uiNotice = '新引擎预览的消息是只读引擎事件，已读状态不可更改。';
             renderApp();

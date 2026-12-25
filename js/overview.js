@@ -554,7 +554,10 @@
 
   O.buildModel = function (state, ui) {
     var engineV2State = !!(SRC.isV2State && SRC.isV2State(state));
-    if (!state || (!engineV2State && (!state.metrics || !state.env))) throw new Error('overview: invalid state');
+    var engineMultiState = !!(SRC.isMultiState && SRC.isMultiState(state));
+    if (!state || (!engineV2State && !engineMultiState && (!state.metrics || !state.env))) {
+      throw new Error('overview: invalid state');
+    }
     var normalized = O.normalizeUi(ui, state);
     var asset = SRC.getAsset(state, normalized.selectedAsset);
     var selector = buildSelectorItems(state, normalized);

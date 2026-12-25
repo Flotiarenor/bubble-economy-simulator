@@ -36,7 +36,10 @@
   }
 
   function pct(valueBp) {
-    return esc(sim.formatBpPercent(valueBp));
+    if (sim && typeof sim.formatBpPercent === 'function') {
+      return esc(sim.formatBpPercent(valueBp));
+    }
+    return esc(O.formatBpPercent(valueBp, 2));
   }
 
   function roundOf(state) {
@@ -76,6 +79,7 @@
     var round = header.round;
     var status = header.status;
     var engineV2 = header.engineV2 === true;
+    var engineMulti = header.engineMulti === true;
     var nav = '';
     if (interactive !== false) {
       var items = '';
@@ -109,6 +113,10 @@
       + (engineV2
         ? '<span class="engine-v2-badge" data-engine-v2-badge title="新引擎 Phase 1 · 48 个月合成固定参考路径，不是真实历史行情">'
           + esc(header.datasetLabel || '固定参考路径（模拟）· 新引擎') + '</span>'
+        : '')
+      + (engineMulti
+        ? '<span class="engine-v2-badge" data-engine-multi-badge title="多资产 TypeScript 核心 · 72 回合冻结参考路径">'
+          + esc(header.datasetLabel || '新引擎 · 72回合多资产') + '</span>'
         : '')
       + '</div>'
       + '</header>';
@@ -744,6 +752,305 @@
       && G.overviewSource.isV2State(state));
   }
 
+  function isEngineMultiState(state) {
+    return !!(G.overviewSource && typeof G.overviewSource.isMultiState === 'function'
+      && G.overviewSource.isMultiState(state));
+  }
+
+  function multiWan(yen) {
+    return O.formatNumber(Math.round((yen / 10000) * 100) / 100);
+  }
+
+  function poolLabel(poolId) {
+    if (poolId === 'stock') return '股票抵押池';
+    if (poolId === 'land') return '土地抵押池';
+    return '无抵押授信';
+  }
+
+  function contractStatusLabel(status) {
+    if (status === 'active') return '正常';
+    if (status === 'delinquent') return '逾期';
+    if (status === 'defaulted') return '违约';
+    if (status === 'closed') return '已结清';
+    return status;
+  }
+
+  function renderMultiAssets(state) {
+    var view = window.EngineMulti.getView(state);
+    var account = G.overviewSource.getAccount(state);
+    var stockRows = '';
+    for (var i = 0; i < view.positions.length; i++) {
+      var pos = view.positions[i];
+      if (pos.qty <= 0) continue;
+      stockRows += '<tr>'
+        + '<td>' + esc(pos.assetId) + '</td>'
+        + '<td>' + esc(pos.name) + '</td>'
+        + '<td class="numeric">' + num(pos.qty) + '</td>'
+        + '<td class="numeric">' + num(pos.priceYen) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(pos.marketValueYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(pos.unrealizedPnlYen)) + '</td>'
+        + '</tr>';
+    }
+    if (!stockRows) {
+      stockRows = '<tr><td colspan="6">当前无股票持仓。</td></tr>';
+    }
+
+    var landRows = '';
+    for (var j = 0; j < view.land.length; j++) {
+      var parcel = view.land[j];
+      if (!parcel.owned) continue;
+      landRows += '<tr>'
+        + '<td>' + esc(parcel.parcelId) + '</td>'
+        + '<td>' + esc(parcel.name) + '</td>'
+        + '<td>' + esc(parcel.kind) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(parcel.costYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(parcel.marketValueYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(parcel.unrealizedPnlYen)) + '</td>'
+        + '</tr>';
+    }
+    if (!landRows) {
+      landRows = '<tr><td colspan="6">当前未持有地块。</td></tr>';
+    }
+
+    return '<section class="panel assets-panel" data-multi-route="assets" aria-labelledby="asset-route-title">'
+      + '<span class="panel-kicker">PORTFOLIO · ENGINE MULTI</span>'
+      + '<h2 id="asset-route-title">我的资产</h2>'
+      + '<p class="hint">所有资产市值、抵押能力与净资产均按当前游戏市价实时派生。</p>'
+      + '<div class="stat-grid">'
+      + stat('净资产（万元）', esc(O.formatNumber(account.equity)), '', account.equity <= 0 ? 'is-negative' : '')
+      + stat('现金（万元）', esc(O.formatNumber(account.cash)), '现金永不为负')
+      + stat('股票市值（万元）', esc(O.formatNumber(account.stockValue)))
+      + stat('地产市值（万元）', esc(O.formatNumber(account.landValue)))
+      + stat('总债务（万元）', esc(O.formatNumber(account.debt)), '未付利息 ' + esc(O.formatNumber(account.unpaidInterest)) + ' 万')
+      + stat('三池可借合计（万元）', esc(O.formatNumber(account.availableBorrow)))
+      + '</div>'
+      + '<h3>股票持仓</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>代码</th><th>名称</th><th class="numeric">股数</th><th class="numeric">现价(日元)</th><th class="numeric">市值(万)</th><th class="numeric">浮盈(万)</th></tr></thead>'
+      + '<tbody>' + stockRows + '</tbody></table>'
+      + '<h3>持有地块</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>编号</th><th>名称</th><th>类型</th><th class="numeric">成本(万)</th><th class="numeric">市价(万)</th><th class="numeric">浮盈(万)</th></tr></thead>'
+      + '<tbody>' + landRows + '</tbody></table>'
+      + '<div class="route-actions">'
+      + '<button type="button" class="primary" data-tab="stocks">前往股票交易</button>'
+      + '<button type="button" data-tab="land">前往地产交易</button>'
+      + '<button type="button" data-tab="loans">前往贷款台账</button>'
+      + '<button type="button" data-tab="overview">返回总览</button>'
+      + '</div></section>';
+  }
+
+  function renderMultiStocks(state) {
+    var view = window.EngineMulti.getView(state);
+    var account = G.overviewSource.getAccount(state);
+    var stockPool = view.pools.stock;
+    var rows = '';
+    var options = '';
+    for (var i = 0; i < view.markets.length; i++) {
+      var mkt = view.markets[i];
+      var pos = view.positions[i];
+      var avgCost = pos.qty > 0 ? Math.round(pos.costYen / pos.qty) : 0;
+      rows += '<tr>'
+        + '<td>' + esc(mkt.assetId) + '</td>'
+        + '<td>' + esc(mkt.ticker + ' · ' + mkt.name) + '</td>'
+        + '<td class="numeric">' + num(mkt.priceYen) + '</td>'
+        + '<td class="numeric">' + num(pos.qty) + '</td>'
+        + '<td class="numeric">' + (pos.qty > 0 ? num(avgCost) : '—') + '</td>'
+        + '<td class="numeric">' + esc(multiWan(pos.marketValueYen)) + '</td>'
+        + '<td class="numeric">' + num(mkt.bidLiquidityQty) + ' / ' + num(mkt.askLiquidityQty) + '</td>'
+        + '</tr>';
+      options += '<option value="' + esc(mkt.assetId) + '">'
+        + esc(mkt.assetId + ' · ' + mkt.name + '（¥' + formatNumber(mkt.priceYen) + '/股）') + '</option>';
+    }
+
+    return '<section class="panel stocks-panel" data-multi-route="stocks" aria-label="股票">'
+      + '<h2>股票市场</h2>'
+      + '<p class="hint">12 只股票各自拥有独立五池报价阶梯；大单按冻结阶梯逐档成交，拆单不更便宜。</p>'
+      + '<div class="stat-grid">'
+      + stat('股票市值（万元）', esc(O.formatNumber(account.stockValue)))
+      + stat('股票池抵押额（万元）', esc(multiWan(stockPool.capacityYen)), '已借 ' + esc(multiWan(stockPool.debtYen)) + ' 万')
+      + stat('股票池可借（万元）', esc(multiWan(stockPool.availableYen)))
+      + stat('股票综合指数', num(view.stockIndexPoints), '参考 ' + num(view.referenceStockIndexPoints))
+      + '</div>'
+      + '<h3>个股报价与持仓</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>代码</th><th>名称</th><th class="numeric">现价(日元)</th><th class="numeric">持仓(股)</th><th class="numeric">均价(日元)</th><th class="numeric">市值(万)</th><th class="numeric">买/卖深度(股)</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table>'
+      + '<h3>个股交易</h3>'
+      + '<div class="actions-grid"><div class="action-card">'
+      + '<div class="field"><label for="stock-ticker">选择股票</label>'
+      + '<div class="field-control"><select id="stock-ticker">' + options + '</select></div></div>'
+      + '<div class="field"><label for="stock-qty">交易股数（整数股）</label>'
+      + '<div class="field-control">'
+      + '<input id="stock-qty" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="股数">'
+      + '<button type="button" data-action="buyStock">买入</button>'
+      + '<button type="button" data-action="sellStock">卖出</button>'
+      + '</div><p class="hint">可用现金 ' + esc(O.formatNumber(account.cash)) + ' 万元；按冻结阶梯即时成交，卖出扣税。</p></div>'
+      + '</div></div></section>';
+  }
+
+  function renderMultiLand(state) {
+    var view = window.EngineMulti.getView(state);
+    var account = G.overviewSource.getAccount(state);
+    var landPool = view.pools.land;
+    var rows = '';
+    var buyOptions = '';
+    var sellOptions = '';
+
+    for (var i = 0; i < view.land.length; i++) {
+      var p = view.land[i];
+      var status = p.owned ? '已持有' : '可购买';
+      rows += '<tr>'
+        + '<td>' + esc(p.parcelId) + '</td>'
+        + '<td>' + esc(p.name) + '</td>'
+        + '<td>' + esc(p.kind) + '</td>'
+        + '<td class="numeric">' + esc(p.x + ', ' + p.y) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(p.marketValueYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(p.sellQuoteYen)) + '</td>'
+        + '<td>' + esc(status) + '</td>'
+        + '</tr>';
+      if (!p.owned) {
+        buyOptions += '<option value="' + esc(p.parcelId) + '">'
+          + esc(p.parcelId + ' · ' + p.name + ' · ' + multiWan(p.marketValueYen) + ' 万元') + '</option>';
+      } else {
+        sellOptions += '<option value="' + esc(p.parcelId) + '">'
+          + esc(p.parcelId + ' · ' + p.name + '（预计净得 ' + multiWan(p.sellQuoteYen) + ' 万）') + '</option>';
+      }
+    }
+
+    return '<section class="panel land-panel" data-multi-route="land" aria-label="地产">'
+      + '<h2>地产市场</h2>'
+      + '<p class="hint">8 块土地按当前游戏市价整块买卖（不再使用旧估值锁价），共享土地抵押池。</p>'
+      + '<div class="stat-grid">'
+      + stat('地产市值（万元）', esc(O.formatNumber(account.landValue)))
+      + stat('土地池抵押额（万元）', esc(multiWan(landPool.capacityYen)), '已借 ' + esc(multiWan(landPool.debtYen)) + ' 万')
+      + stat('土地池可借（万元）', esc(multiWan(landPool.availableYen)))
+      + stat('当前现金（万元）', esc(O.formatNumber(account.cash)))
+      + '</div>'
+      + '<h3>地块台账</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>编号</th><th>名称</th><th>类型</th><th class="numeric">坐标(x,y)</th><th class="numeric">市价(万)</th><th class="numeric">净卖价(万)</th><th>状态</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table>'
+      + '<div class="actions-grid"><div class="action-card">'
+      + '<div class="field"><label for="land-buy-id">购买地块</label>'
+      + '<div class="field-control"><select id="land-buy-id">' + buyOptions + '</select>'
+      + '<button type="button" data-action="buyLand"' + (buyOptions ? '' : ' disabled') + '>买地</button></div>'
+      + '<p class="hint">按当前游戏市价整块买入。</p></div>'
+      + '<div class="field"><label for="land-sell-id">出售地块</label>'
+      + '<div class="field-control"><select id="land-sell-id">' + sellOptions + '</select>'
+      + '<button type="button" data-action="sellLand"' + (sellOptions ? '' : ' disabled') + '>直接卖地</button>'
+      + '<button type="button" data-action="sellLandService"' + (sellOptions ? '' : ' disabled') + '>经 B-003 窗口出售</button></div>'
+      + '<p class="hint">B-003 为土地出售服务，映射整块卖单且不生成贷款合同。</p></div>'
+      + '</div></div></section>';
+  }
+
+  function renderMultiLoans(state) {
+    var view = window.EngineMulti.getView(state);
+    var stockPool = view.pools.stock;
+    var landPool = view.pools.land;
+    var unsecured = view.pools.unsecured;
+
+    var productRows = '';
+    var loanOptions = '';
+    for (var i = 0; i < view.products.length; i++) {
+      var prod = view.products[i];
+      var rateText = prod.annualRateBp == null ? '服务（非贷款）' : pct(prod.annualRateBp) + ' / 年';
+      var shortText = prod.shortBp == null ? '—' : pct(prod.shortBp);
+      productRows += '<tr>'
+        + '<td>' + esc(prod.id) + '</td>'
+        + '<td>' + esc(prod.name) + '</td>'
+        + '<td>' + esc(prod.type === 'service' ? '出售服务' : poolLabel(prod.collateral === 'none' ? 'unsecured' : prod.collateral)) + '</td>'
+        + '<td class="numeric">' + esc(rateText) + '</td>'
+        + '<td class="numeric">' + esc(shortText) + '</td>'
+        + '<td class="numeric">' + (prod.type === 'loan' ? esc(multiWan(prod.availableYen)) : '—') + '</td>'
+        + '</tr>';
+      if (prod.type === 'loan') {
+        loanOptions += '<option value="' + esc(prod.id) + '">'
+          + esc(prod.id + ' · ' + prod.name + '（可借 ' + multiWan(prod.availableYen) + ' 万）') + '</option>';
+      }
+    }
+
+    var contractRows = '';
+    var repayOptions = '';
+    for (var j = 0; j < view.contracts.length; j++) {
+      var c = view.contracts[j];
+      var owedYen = c.principalYen + c.unpaidInterestYen;
+      contractRows += '<tr>'
+        + '<td>' + esc(c.contractId) + '</td>'
+        + '<td>' + esc(c.productId + ' · ' + c.productName) + '</td>'
+        + '<td>' + esc(poolLabel(c.poolId)) + '</td>'
+        + '<td>' + (c.isShortTerm ? '短期' : '长期') + '</td>'
+        + '<td class="numeric">' + pct(c.annualRateBp) + '</td>'
+        + '<td class="numeric">第 ' + (c.maturityTurnIndex + 1) + ' 回合</td>'
+        + '<td class="numeric">' + esc(multiWan(c.principalYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(c.unpaidInterestYen)) + '</td>'
+        + '<td>' + esc(contractStatusLabel(c.status)) + '</td>'
+        + '</tr>';
+      if (c.status !== 'closed' && owedYen > 0) {
+        repayOptions += '<option value="' + esc(c.contractId) + '">'
+          + esc(c.contractId + ' · ' + c.productId + '（应还 ' + multiWan(owedYen) + ' 万）') + '</option>';
+      }
+    }
+    if (!contractRows) {
+      contractRows = '<tr><td colspan="9">当前暂无贷款合同。</td></tr>';
+    }
+
+    return '<section class="panel loans-panel" data-multi-route="loans" aria-labelledby="loan-route-title">'
+      + '<span class="panel-kicker">CREDIT DESK · ENGINE MULTI</span>'
+      + '<h2 id="loan-route-title">贷款与抵押池</h2>'
+      + '<p class="hint">股票池与土地池各自独立共享抵押；合同成立后条款冻结，按指定合同先息后本还款。</p>'
+      + '<div class="stat-grid">'
+      + stat('股票池可借（万元）', esc(multiWan(stockPool.availableYen)), '额度 ' + esc(multiWan(stockPool.capacityYen)) + ' / 债 ' + esc(multiWan(stockPool.debtYen)))
+      + stat('土地池可借（万元）', esc(multiWan(landPool.availableYen)), '额度 ' + esc(multiWan(landPool.capacityYen)) + ' / 债 ' + esc(multiWan(landPool.debtYen)))
+      + stat('无抵押可借（万元）', esc(multiWan(unsecured.availableYen)), 'B-001 独立授信')
+      + stat('当前现金（万元）', esc(multiWan(view.cashYen)), '总债务 ' + esc(multiWan(view.totalDebtYen)) + ' 万')
+      + '</div>'
+      + '<h3>银行产品</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>代码</th><th>产品</th><th>池/类型</th><th class="numeric">年利率</th><th class="numeric">短债占比</th><th class="numeric">当前可借(万)</th></tr></thead>'
+      + '<tbody>' + productRows + '</tbody></table>'
+      + '<h3>申请借款与按合同还款</h3>'
+      + '<div class="actions-grid"><div class="action-card">'
+      + '<div class="field"><label for="loan-product-id">贷款产品</label>'
+      + '<div class="field-control"><select id="loan-product-id">' + loanOptions + '</select></div></div>'
+      + '<div class="field"><label for="loan-borrow-amount">借款金额（万元）</label>'
+      + '<div class="field-control">'
+      + '<input id="loan-borrow-amount" type="number" min="1" step="1" inputmode="decimal" autocomplete="off" placeholder="万元">'
+      + '<button type="button" data-action="borrow">申请借款</button>'
+      + '</div><p class="hint">按当前短债占比拆分为真实的短期/长期冻结条款合同。</p></div>'
+      + '<div class="field"><label for="loan-repay-contract">指定合同还款</label>'
+      + '<div class="field-control"><select id="loan-repay-contract">' + repayOptions + '</select></div></div>'
+      + '<div class="field"><label for="loan-repay-amount">还款金额（万元）</label>'
+      + '<div class="field-control">'
+      + '<input id="loan-repay-amount" type="number" min="1" step="1" inputmode="decimal" autocomplete="off" placeholder="万元">'
+      + '<button type="button" data-action="repay"' + (repayOptions ? '' : ' disabled') + '>按合同还款</button>'
+      + '<button type="button" data-action="repayFull"' + (repayOptions ? '' : ' disabled') + '>全额结清该合同</button>'
+      + '</div><p class="hint">仅扣减所选合同（先息后本），绝不改写其余合同条款。</p></div>'
+      + '</div></div>'
+      + '<h3>合同台账</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>合同号</th><th>产品</th><th>池</th><th>期限</th><th class="numeric">年利率</th><th class="numeric">到期</th><th class="numeric">本金(万)</th><th class="numeric">欠息(万)</th><th>状态</th></tr></thead>'
+      + '<tbody>' + contractRows + '</tbody></table>'
+      + '</section>';
+  }
+
+  function renderMultiEnded(state, notice) {
+    var header = G.overviewSource.getHeader(state);
+    var account = G.overviewSource.getAccount(state);
+    var reason = header.endReasonLabel || header.endReason || '';
+    return '<div class="terminal-page">' + renderTopbar(state, 'overview', false)
+      + '<div class="page-content legacy-page">' + renderNotice(notice)
+      + '<section class="panel verdict engine-multi-verdict" role="status" data-engine-multi-ended>'
+      + '<span class="panel-kicker">ENGINE MULTI · 72 TURNS</span>'
+      + '<h2>本局结束</h2>'
+      + '<p>' + esc(header.endReason) + ' · ' + esc(reason) + '。</p>'
+      + '<p class="settle-note">净资产 ' + esc(O.formatNumber(account.equity)) + ' 万元 · 现金 '
+      + esc(O.formatNumber(account.cash)) + ' 万元 · 总债务 ' + esc(O.formatNumber(account.debt))
+      + ' 万元 · 累计强平 ' + esc(O.formatNumber(account.forcedSaleCount)) + ' 次</p>'
+      + '<div class="settle-row"><button type="button" class="primary" data-action="restart">重新开始</button></div>'
+      + '</section></div></div>';
+  }
+
   // Phase 1 of the main-UI integration only exposes the overview (monthly
   // advance). Other routes must not keep rendering the legacy ledger.
   function renderEngineV2RouteNotice(state, active, notice) {
@@ -776,6 +1083,20 @@
   }
 
   R.app = function (state, notice, view, ui) {
+    if (isEngineMultiState(state)) {
+      var activeMulti = normalizeView(view);
+      if (state.ended) return renderMultiEnded(state, notice);
+      if (activeMulti === 'overview') return renderTerminalOverview(state, notice, ui);
+      var multiContent = '';
+      if (activeMulti === 'assets') multiContent = renderMultiAssets(state);
+      else if (activeMulti === 'stocks') multiContent = renderMultiStocks(state);
+      else if (activeMulti === 'land') multiContent = renderMultiLand(state);
+      else if (activeMulti === 'loans') multiContent = renderMultiLoans(state);
+      else return renderTerminalOverview(state, notice, ui);
+      return '<div class="terminal-page">' + renderTopbar(state, activeMulti, true)
+        + '<div class="page-content">' + renderNotice(notice) + multiContent + '</div></div>';
+    }
+
     if (isEngineV2State(state)) {
       var activeV2 = normalizeView(view);
       if (state.ended) return renderEngineV2Ended(state, notice);

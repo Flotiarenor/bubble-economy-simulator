@@ -1,0 +1,702 @@
+(function (G) {
+  'use strict';
+
+  // Read-only overview provider for the multi-asset TypeScript engine
+  // (src/engine/multi -> window.EngineMulti). It exposes the exact read
+  // boundary overview.js consumes and never touches legacy state/marketData.
+  // Money unit conversion (yen -> 万元) is display-only; engine truth stays yen.
+  var SRC = {};
+  var PROVIDER = 'Game.engineMulti';
+  var PERIODS = [{ id: '1M', label: '月线', kind: 'candle' }];
+  var PERIOD_IDS = ['1M'];
+  var TABS = [
+    { id: 'stocks', label: '股票' },
+    { id: 'land', label: '地产' }
+  ];
+  var SOURCE_NOTE = '模拟行情 · 多资产冻结参考路径（非真实历史）｜结算价月线，高低为开收区间，不是真实盘中高低；'
+    + '开=上月实际收盘（首月为参考起点），已结算月=引擎收盘，当前月=最新游戏价；'
+    + '成交量/额为引擎未提供字段，图内显示0';
+
+  var STOCK_SECTORS = {
+    'S-001': '综合商社',
+    'S-002': '银行',
+    'S-003': '房地产',
+    'S-004': '综合商社',
+    'S-005': '综合商社',
+    'S-006': '银行',
+    'S-007': '银行',
+    'S-008': '证券',
+    'S-009': '证券',
+    'S-010': '保险',
+    'S-011': '钢铁',
+    'S-012': '电子制造'
+  };
+
+  function engine() {
+    if (typeof window !== 'undefined' && window.EngineMulti) return window.EngineMulti;
+    return null;
+  }
+
+  function requireEngine() {
+    var rt = engine();
+    if (!rt) throw new Error('EngineMulti runtime 未加载');
+    return rt;
+  }
+
+  function isMultiState(state) {
+    return !!(state && typeof state === 'object'
+      && state.schemaVersion === 2
+      && typeof state.turnIndex === 'number'
+      && typeof state.cashYen === 'number'
+      && state.scenario && state.markets && state.positions && state.land
+      && Array.isArray(state.contracts)
+      && !state.metrics);
+  }
+
+  function pad2(value) {
+    return value < 10 ? '0' + value : '' + value;
+  }
+
+  function monthLabelFor(scenario, turnIndex) {
+    var total = scenario.calendar.startYear * 12 + (scenario.calendar.startMonth - 1) + turnIndex;
+    var year = Math.floor(total / 12);
+    var month = (total % 12) + 1;
+    return year + '-' + pad2(month);
+  }
+
+  function monthTimeFor(scenario, turnIndex) {
+    return monthLabelFor(scenario, turnIndex) + '-01';
+  }
+
+  function toWan(yen) {
+    return Math.round((yen / 10000) * 10000) / 10000;
+  }
+
+  function toWanInt(yen) {
+    return Math.round(yen / 10000);
+  }
+
+  function groupDigits(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+    var sign = value < 0 ? '-' : '';
+    var parts = String(Math.abs(value)).split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return sign + parts.join('.');
+  }
+
+  function viewOf(state) {
+    return requireEngine().getView(state);
+  }
+
+  function computeLandIndexAt(scenario, landValuesById) {
+    var parcels = scenario.landParcels || [];
+    if (!parcels.length) return 10000;
+    var sum = 0;
+    for (var i = 0; i < parcels.length; i++) {
+      var def = parcels[i];
+      var base = def.initialValueYen > 0 ? def.initialValueYen : 1;
+      var val = landValuesById[def.id];
+      if (typeof val !== 'number') val = base;
+      sum += Math.floor((10000 * val) / base);
+    }
+    return Math.floor(sum / parcels.length);
+  }
+
+  function currentLandIndex(state) {
+    var map = {};
+    var parcels = state.scenario.landParcels || [];
+    for (var i = 0; i < parcels.length; i++) {
+      var def = parcels[i];
+      map[def.id] = state.land[def.id] ? state.land[def.id].marketValueYen : def.initialValueYen;
+    }
+    return computeLandIndexAt(state.scenario, map);
+  }
+
+  function reportLandIndex(state, report) {
+    var map = {};
+    var list = report.land || [];
+    for (var i = 0; i < list.length; i++) {
+      map[list[i].parcelId] = list[i].marketValueYen;
+    }
+    return computeLandIndexAt(state.scenario, map);
+  }
+
+  function sectorToneFor(sector) {
+    if (/银行|证券|保险/.test(sector)) return 'finance';
+    if (/商社|房地产/.test(sector)) return 'commerce';
+    return 'industry';
+  }
+
+  function buildAssetList(state) {
+    var scenario = state.scenario;
+    var out = [];
+
+    out.push({
+      key: 'index',
+      kind: 'stockIndex',
+      group: 'stocks',
+      code: 'INDEX',
+      ticker: 'INDEX',
+      name: '股票综合指数',
+      subtitle: '12 只标的按固定权重派生的综合指数',
+      sector: '市场综合',
+      category: '股票指数',
+      sectorTone: 'index',
+      avatar: 'stockIndex',
+      unit: '点',
+      engineMulti: true,
+      simulated: true
+    });
+
+    var assets = scenario.assets || [];
+    for (var i = 0; i < assets.length; i++) {
+      var a = assets[i];
+      var sector = STOCK_SECTORS[a.id] || '上市企业';
+      out.push({
+        key: a.id,
+        kind: 'stock',
+        group: 'stocks',
+        code: a.id,
+        ticker: a.ticker || a.id,
+        name: a.name,
+        subtitle: a.name + '（' + (a.ticker || a.id) + '）· 五池独立报价',
+        sector: sector,
+        category: '上市股票',
+        sectorTone: sectorToneFor(sector),
+        avatar: 'stock',
+        unit: '日元/股',
+        engineMulti: true,
+        simulated: true
+      });
+    }
+
+    out.push({
+      key: 'land-index',
+      kind: 'landIndex',
+      group: 'land',
+      code: 'LAND',
+      ticker: 'LAND',
+      name: '地价综合指数',
+      subtitle: '8 块东京核心地块按初始基准等权派生',
+      sector: '房地产',
+      category: '地价指数',
+      sectorTone: 'land',
+      avatar: 'landIndex',
+      unit: '点',
+      engineMulti: true,
+      simulated: true
+    });
+
+    var parcels = scenario.landParcels || [];
+    for (var j = 0; j < parcels.length; j++) {
+      var p = parcels[j];
+      out.push({
+        key: p.id,
+        kind: 'land',
+        group: 'land',
+        code: p.id,
+        ticker: p.id,
+        name: p.name,
+        subtitle: p.name + ' · ' + p.kind + '地块（整块交易）',
+        sector: p.kind + '地产',
+        category: p.kind + '地块',
+        sectorTone: 'land',
+        avatar: 'land',
+        unit: '万元',
+        engineMulti: true,
+        simulated: true
+      });
+    }
+
+    return out;
+  }
+
+  function findAsset(state, key) {
+    var list = buildAssetList(state);
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].key === key) return list[i];
+    }
+    return null;
+  }
+
+  function initialValueForKey(state, key) {
+    if (key === 'index') return 10000;
+    if (key === 'land-index') return 10000;
+    var assets = state.scenario.assets || [];
+    for (var i = 0; i < assets.length; i++) {
+      if (assets[i].id === key) return assets[i].initialReferencePriceYen;
+    }
+    var parcels = state.scenario.landParcels || [];
+    for (var j = 0; j < parcels.length; j++) {
+      if (parcels[j].id === key) return toWan(parcels[j].initialValueYen);
+    }
+    return null;
+  }
+
+  function currentValueForKey(state, view, key) {
+    if (key === 'index') return view.stockIndexPoints;
+    if (key === 'land-index') return currentLandIndex(state);
+    if (state.markets && state.markets[key]) return state.markets[key].priceYen;
+    if (state.land && state.land[key]) return toWan(state.land[key].marketValueYen);
+    return null;
+  }
+
+  function reportValueForKey(state, report, key) {
+    if (key === 'index') return report.stockIndexPoints;
+    if (key === 'land-index') return reportLandIndex(state, report);
+    if (report.closingPricesYen && typeof report.closingPricesYen[key] === 'number') {
+      return report.closingPricesYen[key];
+    }
+    var land = report.land || [];
+    for (var i = 0; i < land.length; i++) {
+      if (land[i].parcelId === key) return toWan(land[i].marketValueYen);
+    }
+    return null;
+  }
+
+  function buildBars(state, key) {
+    var view = viewOf(state);
+    var start = initialValueForKey(state, key);
+    if (start == null) return null;
+    var reports = state.reports || [];
+    var count = reports.length + (state.ended ? 0 : 1);
+    var bars = [];
+    var prevClose = start;
+
+    for (var i = 0; i < count; i++) {
+      var settled = i < reports.length;
+      var close = settled
+        ? reportValueForKey(state, reports[i], key)
+        : currentValueForKey(state, view, key);
+      if (close == null) close = prevClose;
+      var open = i === 0 ? start : prevClose;
+      var high = Math.max(open, close);
+      var low = Math.min(open, close);
+      bars.push({
+        time: monthTimeFor(state.scenario, i),
+        monthIndex: i,
+        monthLabel: monthLabelFor(state.scenario, i),
+        open: open,
+        high: high,
+        low: low,
+        close: close,
+        volume: 0,
+        turnover: 0,
+        settled: settled,
+        engineMulti: true
+      });
+      prevClose = close;
+    }
+
+    return { bars: bars, view: view };
+  }
+
+  function movingAverage(bars, n) {
+    var out = new Array(bars.length);
+    var sum = 0;
+    for (var i = 0; i < bars.length; i++) {
+      sum += bars[i].close;
+      if (i >= n) sum -= bars[i - n].close;
+      out[i] = i >= n - 1
+        ? { time: bars[i].time, value: Math.round((sum / n) * 100) / 100 }
+        : null;
+    }
+    return out;
+  }
+
+  function endReasonLabel(reason) {
+    if (reason === 'HORIZON') return '存续期结束（72 回合）';
+    if (reason === 'DEFAULT') return '违约清算';
+    if (reason === 'BANKRUPTCY') return '净资产归零破产';
+    return '已结束';
+  }
+
+  function statusFor(state, view) {
+    if (state.ended) {
+      return view.endReason === 'HORIZON'
+        ? { key: 'survived', label: '终局' }
+        : { key: 'bankrupt', label: view.endReason === 'DEFAULT' ? '违约' : '已破产' };
+    }
+    return { key: 'running', label: '进行中' };
+  }
+
+  function estimateNextMonthCashflow(state, view) {
+    var policy = view.currentPolicy;
+    var stockVal = 0;
+    for (var i = 0; i < view.positions.length; i++) stockVal += view.positions[i].marketValueYen;
+    var landVal = 0;
+    for (var j = 0; j < view.land.length; j++) {
+      if (view.land[j].owned) landVal += view.land[j].marketValueYen;
+    }
+    var dividendYen = policy ? Math.floor((stockVal * policy.dividendYieldAnnualBp) / 120000) : 0;
+    var rentYen = policy ? Math.floor((landVal * policy.rentYieldAnnualBp) / 120000) : 0;
+    var interestDueYen = 0;
+    var shortDebtDueYen = 0;
+    for (var k = 0; k < view.contracts.length; k++) {
+      var c = view.contracts[k];
+      if (c.status === 'closed') continue;
+      interestDueYen += Math.ceil((c.principalYen * c.annualRateBp) / 120000) + c.unpaidInterestYen;
+      if (c.maturityTurnIndex <= view.turnIndex) {
+        shortDebtDueYen += c.principalYen;
+      }
+    }
+    var operatingCashYen = view.cashYen + dividendYen + rentYen - interestDueYen;
+    return {
+      dividendYen: dividendYen,
+      rentYen: rentYen,
+      interestDueYen: interestDueYen,
+      shortDebtDueYen: shortDebtDueYen,
+      operatingCashYen: operatingCashYen,
+      cashShort: operatingCashYen < 0
+    };
+  }
+
+  SRC.isMultiState = isMultiState;
+  SRC.PROVIDER = PROVIDER;
+
+  SRC.getPeriods = function () {
+    return PERIODS.map(function (p) { return { id: p.id, label: p.label, kind: p.kind }; });
+  };
+
+  SRC.getTabs = function () {
+    return TABS.map(function (t) { return { id: t.id, label: t.label }; });
+  };
+
+  SRC.getDefaultPeriod = function () {
+    return '1M';
+  };
+
+  SRC.getDefaultAsset = function (state, tab) {
+    return tab === 'land' ? 'land-index' : 'index';
+  };
+
+  SRC.getVisibleBars = function (periodId) {
+    return periodId === '1M' ? 72 : 0;
+  };
+
+  SRC.getAssets = function (state) {
+    if (!isMultiState(state)) return [];
+    return buildAssetList(state);
+  };
+
+  SRC.getAsset = function (state, key) {
+    if (!isMultiState(state)) return null;
+    return findAsset(state, key);
+  };
+
+  SRC.getSeries = function (state, key, periodId) {
+    var period = periodId || '1M';
+    if (!isMultiState(state) || period !== '1M') {
+      return {
+        available: false,
+        assetKey: key,
+        period: period,
+        kind: 'candle',
+        bars: [],
+        count: 0,
+        sourceNote: SOURCE_NOTE,
+        engineMulti: true,
+        engineV2: true
+      };
+    }
+    var built = buildBars(state, key);
+    if (!built) {
+      return {
+        available: false,
+        assetKey: key,
+        period: period,
+        kind: 'candle',
+        bars: [],
+        count: 0,
+        sourceNote: SOURCE_NOTE,
+        engineMulti: true,
+        engineV2: true
+      };
+    }
+    return {
+      available: true,
+      assetKey: key,
+      period: '1M',
+      kind: 'candle',
+      bars: built.bars,
+      count: built.bars.length,
+      sourceNote: SOURCE_NOTE,
+      badgeLabel: '固定参考路径（模拟）',
+      engineMulti: true,
+      engineV2: true
+    };
+  };
+
+  SRC.getIndicators = function (state, key, periodId) {
+    var series = SRC.getSeries(state, key, periodId);
+    if (!series.available) {
+      return { available: false, ma: { ma7: [], ma25: [], ma99: [] } };
+    }
+    return {
+      available: true,
+      ma: {
+        ma7: movingAverage(series.bars, 7),
+        ma25: movingAverage(series.bars, 25),
+        ma99: movingAverage(series.bars, 99)
+      }
+    };
+  };
+
+  SRC.getStats = function (state, key, periodId) {
+    var series = SRC.getSeries(state, key, periodId);
+    if (!series.available || !series.bars.length) {
+      return { available: false };
+    }
+    var latest = series.bars[series.bars.length - 1];
+    var prev = series.bars.length > 1 ? series.bars[series.bars.length - 2] : latest;
+    var base = latest.open > 0 ? latest.open : 1;
+    var change = Math.round((latest.close - latest.open) * 100) / 100;
+    var changeBp = Math.round(((latest.close - latest.open) * 10000) / base);
+    return {
+      available: true,
+      current: latest.close,
+      previousClose: prev.close,
+      open: latest.open,
+      high: latest.high,
+      low: latest.low,
+      close: latest.close,
+      change: change,
+      changeBp: changeBp,
+      monthVolume: null,
+      monthTurnover: null,
+      volumeAvailable: false
+    };
+  };
+
+  SRC.getMonthly = function (state, key) {
+    return SRC.getSeries(state, key, '1M');
+  };
+
+  SRC.getPrologue = function () {
+    return { available: false, bars: [] };
+  };
+
+  SRC.getHeader = function (state) {
+    var view = viewOf(state);
+    var round = Math.min(view.turnIndex + 1, view.totalTurns);
+    var actName = view.act ? ('Act ' + view.act.id + ' · ' + view.act.name) : '终局';
+    return {
+      round: round,
+      turns: view.totalTurns,
+      monthLabel: view.monthLabel,
+      actName: actName,
+      status: statusFor(state, view),
+      historyCount: (state.reports || []).length,
+      ended: state.ended,
+      endReason: view.endReason,
+      endReasonLabel: state.ended ? endReasonLabel(view.endReason) : '',
+      engineMulti: true,
+      engineV2: false,
+      engine: 'multi',
+      datasetLabel: '新引擎 · 72回合多资产'
+    };
+  };
+
+  SRC.getAccount = function (state) {
+    var view = viewOf(state);
+    var policy = view.currentPolicy;
+    var stockValYen = 0;
+    for (var i = 0; i < view.positions.length; i++) stockValYen += view.positions[i].marketValueYen;
+    var landValYen = 0;
+    for (var j = 0; j < view.land.length; j++) {
+      if (view.land[j].owned) landValYen += view.land[j].marketValueYen;
+    }
+    var stockPool = view.pools.stock;
+    var landPool = view.pools.land;
+    var unsecuredPool = view.pools.unsecured;
+    var totalAvailableYen = stockPool.availableYen + landPool.availableYen + unsecuredPool.availableYen;
+    var totalCollateralYen = stockPool.collateralValueYen + landPool.collateralValueYen;
+    var totalCapacityYen = stockPool.capacityYen + landPool.capacityYen + unsecuredPool.capacityYen;
+    var effectiveLtvBp = totalCollateralYen > 0
+      ? Math.round((view.totalDebtYen * 10000) / totalCollateralYen)
+      : 0;
+
+    return {
+      engineMulti: true,
+      engineV2: false,
+      unit: '万元',
+      equity: toWan(view.netWorthYen),
+      cash: toWan(view.cashYen),
+      debt: toWan(view.totalDebtYen),
+      unpaidInterest: toWan(view.totalUnpaidInterestYen),
+      stockValue: toWan(stockValYen),
+      landValue: toWan(landValYen),
+      collateralCapacity: toWan(totalCapacityYen),
+      availableBorrow: toWan(totalAvailableYen),
+      ltvBp: effectiveLtvBp,
+      ltvLimitBp: policy ? policy.stockPoolLtvBp : 0,
+      discountBp: policy ? policy.stockDiscountBp : 0,
+      annualRateBp: policy ? policy.policyRateAnnualBp : 0,
+      forcedSaleCount: view.forcedSaleCount,
+      pools: view.pools
+    };
+  };
+
+  SRC.getSettlement = function (state) {
+    var view = viewOf(state);
+    var est = estimateNextMonthCashflow(state, view);
+    return {
+      engineMulti: true,
+      engineV2: false,
+      rent: toWan(est.rentYen),
+      dividend: toWan(est.dividendYen),
+      income: toWan(est.rentYen + est.dividendYen),
+      interestDue: toWan(est.interestDueYen),
+      shortDebtDue: toWan(est.shortDebtDueYen),
+      operatingCash: toWan(est.operatingCashYen),
+      cashShort: est.cashShort,
+      canSettle: !state.ended,
+      buttonLabel: state.ended ? '本局已结束' : '结算下一月',
+      note: '月结按新引擎规则执行：五池重定价 → 股息/租金 → 逐合同计息 → 到期续借 → 现金优先逐池追保。',
+      flow: [
+        { label: '预计租金', value: toWan(est.rentYen), sign: '+', tone: est.rentYen > 0 ? 'up' : 'neutral' },
+        { label: '预计股息', value: toWan(est.dividendYen), sign: '+', tone: est.dividendYen > 0 ? 'up' : 'neutral' },
+        { label: '预计利息', value: toWan(est.interestDueYen), sign: est.interestDueYen > 0 ? '-' : '', tone: est.interestDueYen > 0 ? 'down' : 'neutral' },
+        { label: '本月到期短债', value: toWan(est.shortDebtDueYen), sign: '', tone: 'neutral' }
+      ],
+      totalLabel: '预计结余现金',
+      totalValue: toWan(est.operatingCashYen),
+      totalUnit: '万元',
+      totalTone: est.cashShort ? 'down' : 'neutral'
+    };
+  };
+
+  SRC.getEconomic = function (state) {
+    var view = viewOf(state);
+    var policy = view.currentPolicy;
+    var stockPool = view.pools.stock;
+    var landPool = view.pools.land;
+    var unsecured = view.pools.unsecured;
+    var rateBp = policy ? policy.policyRateAnnualBp : 0;
+    var stockLtvBp = policy ? policy.stockPoolLtvBp : 0;
+    var landLtvBp = policy ? policy.landPoolLtvBp : 0;
+    var rolloverBp = policy ? policy.rolloverBaseBp : 0;
+    var shortBp = policy ? policy.newBorrowShortBp : 0;
+
+    return [
+      {
+        id: 'policy',
+        label: '政策与利率',
+        metrics: [
+          { key: 'policyRate', label: '政策年利率', raw: rateBp, valueText: (rateBp / 100).toFixed(2) + '%', tone: rateBp >= 800 ? 'down' : 'neutral', barPct: Math.min(100, Math.round(rateBp / 15)) },
+          { key: 'rolloverBase', label: '续借基础率', raw: rolloverBp, valueText: (rolloverBp / 100).toFixed(1) + '%', tone: rolloverBp < 8000 ? 'down' : 'up', barPct: Math.round(rolloverBp / 100) },
+          { key: 'newShortBp', label: '新借短债比', raw: shortBp, valueText: (shortBp / 100).toFixed(0) + '%', tone: shortBp >= 6000 ? 'down' : 'neutral', barPct: Math.round(shortBp / 100) },
+          { key: 'gauge', label: '收购压力', raw: view.acquisitionGauge, valueText: groupDigits(view.acquisitionGauge) + ' / 10,000', tone: view.acquisitionGauge >= 7500 ? 'down' : 'neutral', barPct: Math.round(view.acquisitionGauge / 100) }
+        ]
+      },
+      {
+        id: 'collateral',
+        label: '共享抵押池',
+        metrics: [
+          { key: 'stockPool', label: '股票池可借', raw: stockPool.availableYen, valueText: groupDigits(toWanInt(stockPool.availableYen)) + ' 万', tone: 'neutral', barPct: null },
+          { key: 'landPool', label: '土地池可借', raw: landPool.availableYen, valueText: groupDigits(toWanInt(landPool.availableYen)) + ' 万', tone: 'neutral', barPct: null },
+          { key: 'unsecured', label: '无抵押可借', raw: unsecured.availableYen, valueText: groupDigits(toWanInt(unsecured.availableYen)) + ' 万', tone: 'neutral', barPct: null },
+          { key: 'ltvCaps', label: '股/地 LTV 上限', raw: stockLtvBp, valueText: (stockLtvBp / 100).toFixed(0) + '% / ' + (landLtvBp / 100).toFixed(0) + '%', tone: 'neutral', barPct: null }
+        ]
+      },
+      {
+        id: 'market',
+        label: '市场快照',
+        metrics: [
+          { key: 'stockIdx', label: '股票综合指数', raw: view.stockIndexPoints, valueText: groupDigits(view.stockIndexPoints), tone: view.stockIndexPoints >= 10000 ? 'up' : 'down', barPct: null },
+          { key: 'landIdx', label: '地价综合指数', raw: currentLandIndex(state), valueText: groupDigits(currentLandIndex(state)), tone: currentLandIndex(state) >= 10000 ? 'up' : 'down', barPct: null },
+          { key: 'contracts', label: '在途合同', raw: view.contracts.filter(function (c) { return c.status !== 'closed'; }).length, valueText: view.contracts.filter(function (c) { return c.status !== 'closed'; }).length + ' 笔', tone: 'neutral', barPct: null },
+          { key: 'forced', label: '累计强平', raw: view.forcedSaleCount, valueText: view.forcedSaleCount + ' 次', tone: view.forcedSaleCount > 0 ? 'down' : 'neutral', barPct: null }
+        ]
+      }
+    ];
+  };
+
+  SRC.getAssetSummary = function (state, key) {
+    var asset = SRC.getAsset(state, key);
+    if (!asset) return null;
+    var stats = SRC.getStats(state, key, '1M');
+    if (!stats.available) return null;
+    return {
+      asset: asset,
+      current: stats.current,
+      unit: asset.unit,
+      month: {
+        open: stats.open,
+        high: stats.high,
+        low: stats.low,
+        close: stats.close,
+        change: stats.change,
+        changeBp: stats.changeBp,
+        officialChangeBp: stats.changeBp,
+        volume: null,
+        turnover: null
+      }
+    };
+  };
+
+  SRC.getTicker = function (state) {
+    var assets = buildAssetList(state);
+    var out = [];
+    for (var i = 0; i < assets.length; i++) {
+      var asset = assets[i];
+      var stats = SRC.getStats(state, asset.key, '1M');
+      if (!stats.available) continue;
+      var tone = stats.changeBp > 0 ? 'up' : (stats.changeBp < 0 ? 'down' : 'flat');
+      out.push({
+        key: asset.key,
+        code: asset.code,
+        name: asset.name,
+        title: asset.name + '（' + asset.code + '）',
+        value: stats.current,
+        unit: asset.unit,
+        changeBp: stats.changeBp,
+        tone: tone
+      });
+    }
+    return out;
+  };
+
+  SRC.getNews = function (state) {
+    if (!isMultiState(state)) return [];
+    var view = viewOf(state);
+    var items = (view.news || []).slice().sort(function (a, b) {
+      if (b.atTurn !== a.atTurn) return b.atTurn - a.atTurn;
+      return b.id.localeCompare(a.id);
+    });
+    return items.map(function (item, idx) {
+      return {
+        id: item.id,
+        at: item.atTurn + 1,
+        order: items.length - idx,
+        timeLabel: monthLabelFor(state.scenario, item.atTurn),
+        title: item.title,
+        text: item.text,
+        read: item.read,
+        readOnly: false,
+        engine: 'multi'
+      };
+    });
+  };
+
+  SRC.getNewsList = SRC.getNews;
+
+  SRC.getPlainStockSector = function (id) {
+    return STOCK_SECTORS[id] || '上市企业';
+  };
+
+  SRC.describe = function () {
+    return {
+      provider: PROVIDER,
+      readOnly: true,
+      periods: PERIOD_IDS.slice(),
+      capabilities: {
+        intraday: false,
+        orderBook: false,
+        multiAsset: true
+      }
+    };
+  };
+
+  G.overviewMultiSource = SRC;
+})(window.Game = window.Game || {});
