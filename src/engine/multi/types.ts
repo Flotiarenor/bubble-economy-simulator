@@ -61,6 +61,10 @@ export interface MultiStockAssetDefinition {
   id: string;
   ticker: string;
   name: string;
+  /** Optional sector/industry label for presentation layers. */
+  sector?: string | undefined;
+  /** Optional zero-based turn when the stock lists (IPO). Defaults to 0 (listed at game start). */
+  ipoTurnIndex?: number;
   initialReferencePriceYen: number;
   /** Frozen reference closes for turn 0..turns-1; each is a multiple of tickSizeYen. */
   referenceClosesYen: readonly number[];
@@ -314,6 +318,9 @@ export interface MultiMarketView {
   assetId: string;
   ticker: string;
   name: string;
+  sector?: string | undefined;
+  listed: boolean;
+  ipoTurnIndex: number;
   priceYen: number;
   referencePriceYen: number;
   premiumToReferenceBp: number;
@@ -327,6 +334,8 @@ export interface MultiPositionView {
   assetId: string;
   ticker: string;
   name: string;
+  listed: boolean;
+  ipoTurnIndex: number;
   qty: number;
   costYen: number;
   priceYen: number;

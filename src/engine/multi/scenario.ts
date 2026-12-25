@@ -7,10 +7,16 @@ import {
   LEGACY72_STOCK_REFERENCES,
   LEGACY72_TURNS,
 } from './data/legacy72Reference';
+import {
+  REAL_JAPAN72_BOJ_DISCOUNT_BP,
+  REAL_JAPAN72_STOCK_REFERENCES,
+  REAL_JAPAN72_TURNS,
+} from './data/realJapan72Reference';
 import type {
   MigrationMonthPolicy,
   MultiBankProductDefinition,
   MultiMarketProfile,
+  MultiNewsDefinition,
   MultiStockAssetDefinition,
   MultiStockScenario,
   ScenarioActDefinition,
@@ -383,6 +389,9 @@ export function validateScenario(scenario: MultiStockScenario): void {
     if (tickers.has(asset.ticker)) throw new RuleError('INVALID_SCENARIO', `duplicate ticker ${asset.ticker}`);
     assetIds.add(asset.id);
     tickers.add(asset.ticker);
+    if (asset.ipoTurnIndex !== undefined) {
+      assertInt(asset.ipoTurnIndex, `${asset.id}.ipoTurnIndex`, 0, scenario.turns - 1);
+    }
     assertInt(asset.tickSizeYen, `${asset.id}.tickSizeYen`, 1);
     assertInt(asset.initialReferencePriceYen, `${asset.id}.initialReferencePriceYen`, asset.tickSizeYen);
     if (asset.initialReferencePriceYen % asset.tickSizeYen !== 0) {
@@ -517,4 +526,152 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
+function realJapanPolicy(turnIndex: number): MigrationMonthPolicy {
+  const bojBp = REAL_JAPAN72_BOJ_DISCOUNT_BP[turnIndex] ?? 500;
+  // Commercial lending benchmark tracks official BOJ discount rate + 150bp bank spread.
+  const policyRateAnnualBp = bojBp + 150;
+
+  if (turnIndex < 24) {
+    // 1985-01..1986-12: Plaza Accord & monetary easing ramp-up
+    return {
+      policyRateAnnualBp,
+      stockDiscountBp: 5000,
+      stockPoolLtvBp: 7000,
+      landPoolLtvBp: 7000,
+      landApprFactorBp: 10_500,
+      dividendYieldAnnualBp: 200,
+      rentYieldAnnualBp: 200,
+      landStressSlippageBp: 0,
+      newBorrowShortBp: 3500,
+      rolloverBaseBp: 9950,
+    };
+  }
+  if (turnIndex < 52) {
+    // 1987-01..1989-04: 2.5% BOJ discount floor & bubble expansion
+    return {
+      policyRateAnnualBp,
+      stockDiscountBp: 5000,
+      stockPoolLtvBp: 7000,
+      landPoolLtvBp: 7000,
+      landApprFactorBp: 11_000,
+      dividendYieldAnnualBp: 200,
+      rentYieldAnnualBp: 200,
+      landStressSlippageBp: 0,
+      newBorrowShortBp: 5000,
+      rolloverBaseBp: 9850,
+    };
+  }
+  if (turnIndex < 62) {
+    // 1989-05..1990-02: BOJ tightening cycle begins (first hike 1989-05)
+    return {
+      policyRateAnnualBp,
+      stockDiscountBp: 5000,
+      stockPoolLtvBp: 6000,
+      landPoolLtvBp: 6500,
+      landApprFactorBp: 10_000,
+      dividendYieldAnnualBp: 200,
+      rentYieldAnnualBp: 200,
+      landStressSlippageBp: 300,
+      newBorrowShortBp: 6000,
+      rolloverBaseBp: 8800,
+    };
+  }
+  // 1990-03..1990-12: MOF total volume control on real-estate lending & credit crunch
+  return {
+    policyRateAnnualBp,
+    stockDiscountBp: 5000,
+    stockPoolLtvBp: 4500,
+    landPoolLtvBp: 5000,
+    landApprFactorBp: 9000,
+    dividendYieldAnnualBp: 200,
+    rentYieldAnnualBp: 200,
+    landStressSlippageBp: turnIndex <= 64 ? 800 : 1200,
+    newBorrowShortBp: 7000,
+    rolloverBaseBp: 6800,
+  };
+}
+
+function realJapanNews(): MultiNewsDefinition[] {
+  const extra: MultiNewsDefinition[] = [
+    {
+      id: 'N-IPO-7211',
+      atTurn: 47,
+      title: '三菱汽车（7211）正式在东京证券交易所挂牌上市',
+      text: '三菱汽车工业（7211）完成 IPO 并于本月正式挂牌交易，汽车板块迎来重磅新标的，现已开放个股买卖。',
+      gaugeDelta: 150,
+    },
+    {
+      id: 'N-BOJ-HIKE-89',
+      atTurn: 52,
+      title: '日本央行宣布九年来首次加息，货币政策转向收紧',
+      text: '官方贴现率自 2.50% 上调至 3.25%，商业借贷基准与短债续借成本同步抬升，银行开始小幅收紧抵押率。',
+      gaugeDelta: 350,
+    },
+    {
+      id: 'N-MOF-CAP-90',
+      atTurn: 62,
+      title: '大藏省发布房地产融资总量规制通告',
+      text: '监管层要求金融机构严格限制地产与股票杠杆扩张，股票/土地抵押池 LTV 上限与短债续借率明显收紧。',
+      gaugeDelta: 600,
+    },
+  ];
+  return [...LEGACY72_NEWS.map((item) => ({ ...item })), ...extra].sort(
+    (a, b) => a.atTurn - b.atTurn || a.id.localeCompare(b.id),
+  );
+}
+
+export function buildRealJapan72Scenario(): MultiStockScenario {
+  if (REAL_JAPAN72_STOCK_REFERENCES.length !== 24) {
+    throw new Error('real Japan stock reference count must be 24');
+  }
+  const assets: MultiStockAssetDefinition[] = REAL_JAPAN72_STOCK_REFERENCES.map((stock) => ({
+    id: stock.id,
+    ticker: stock.ticker,
+    name: stock.name,
+    sector: stock.sector,
+    ipoTurnIndex: stock.ipoTurnIndex,
+    initialReferencePriceYen: stock.initialReferencePriceYen,
+    referenceClosesYen: [...stock.referenceClosesYen],
+    tickSizeYen: stock.tickSizeYen,
+    market: makeStockMarketProfile(),
+    indexWeightBp: stock.indexWeightBp,
+  }));
+  const policyByTurn = Array.from({ length: REAL_JAPAN72_TURNS }, (_, turnIndex) => realJapanPolicy(turnIndex));
+  return {
+    id: 'real-japan72-v1',
+    rulesVersion: 'stage-f-real-v1',
+    title: '日本泡沫实景 72 回合 · 24 只真实东证股票 / 8 块地产 / 真实央行贴现率联动',
+    turns: REAL_JAPAN72_TURNS,
+    calendar: { startYear: 1985, startMonth: 1 },
+    acts: legacyActs(),
+    assets,
+    landParcels: buildLegacyLandParcels(REAL_JAPAN72_TURNS),
+    bankProducts: legacyBankProducts(),
+    news: realJapanNews(),
+    credit: {
+      shortTermMonths: 12,
+      longTermMonths: 36,
+      rolloverShortPenaltyBp: 1500,
+      forcedSaleFeeBp: 100,
+      acquisitionGaugeStart: 6000,
+    },
+    policyByTurn,
+    initialCashYen: 10_000_000,
+    fees: {
+      buyCommissionBp: 0,
+      sellCommissionBp: 0,
+      sellTaxBp: 100,
+    },
+    limits: {
+      maxMoneyYen: 1_000_000_000_000_000,
+      maxQuantity: 1_000_000_000,
+      maxOrderQty: 500_000_000,
+    },
+    gameplaySeed: 12345,
+    provenance:
+      '基于 data/curated/ 真实日本历史数据离线冻结：24 只东证股票采用原表历史名义收盘价 close（非 adj_close），其中 7211 三菱汽车于 1988-12（turn 47）中途挂牌上市；借贷基准利率由真实日本央行贴现率 INTDSRJPM193N + 150bp 商业利差驱动。',
+  };
+}
+
 export const LEGACY72_SCENARIO: MultiStockScenario = deepFreeze(buildLegacy72Scenario());
+export const REAL_JAPAN72_SCENARIO: MultiStockScenario = deepFreeze(buildRealJapan72Scenario());

@@ -1,6 +1,8 @@
 export {
   LEGACY72_SCENARIO,
+  REAL_JAPAN72_SCENARIO,
   buildLegacy72Scenario,
+  buildRealJapan72Scenario,
   validateScenario,
 } from './scenario';
 export {

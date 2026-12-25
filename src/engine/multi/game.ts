@@ -136,19 +136,29 @@ function scenarioAsset(scenario: MultiStockScenario, assetId: string): MultiStoc
   return asset;
 }
 
+function isAssetListedAt(asset: MultiStockAssetDefinition, turnIndex: number): boolean {
+  return turnIndex >= (asset.ipoTurnIndex ?? 0);
+}
+
 export function computeStockIndex(state: MultiGameState, useReference = false): number {
-  let index = 0;
+  const effectiveTurn = state.ended ? Math.max(0, state.turnIndex - 1) : state.turnIndex;
+  let listedWeightTotal = 0;
+  let weightedSum = 0;
   for (const asset of state.scenario.assets) {
+    if (!isAssetListedAt(asset, effectiveTurn)) continue;
     const price = useReference
       ? currentReferencePrice(state, asset.id)
       : state.markets[asset.id]!.priceYen;
-    index = safeAdd(
-      index,
+    listedWeightTotal = safeAdd(listedWeightTotal, asset.indexWeightBp, 'listed index weight total');
+    weightedSum = safeAdd(
+      weightedSum,
       mulDivFloorUnsigned(asset.indexWeightBp, price, asset.initialReferencePriceYen, 'stock index contribution'),
       'stock index',
     );
   }
-  return index;
+  if (listedWeightTotal <= 0) return 0;
+  if (listedWeightTotal === 10_000) return weightedSum;
+  return mulDivFloorUnsigned(weightedSum, 10_000, listedWeightTotal, 'normalized stock index');
 }
 
 export function createGame(inputScenario: MultiStockScenario): MultiGameState {
@@ -664,6 +674,12 @@ export function dispatch(state: MultiGameState, command: MultiCommand, expectedR
       case 'SellAsset': {
         requirePositiveSafeInteger(command.qty, 'qty', 'INVALID_QUANTITY');
         const asset = scenarioAsset(draft.scenario, command.assetId);
+        if (!isAssetListedAt(asset, draft.turnIndex)) {
+          throw new RuleError(
+            'ASSET_NOT_LISTED',
+            `${asset.id} (${asset.name}) is not listed until turn ${asset.ipoTurnIndex ?? 0}`,
+          );
+        }
         if (command.qty > draft.scenario.limits.maxOrderQty) {
           throw new RuleError('ORDER_LIMIT', 'Order quantity exceeds maxOrderQty');
         }
@@ -719,8 +735,10 @@ export function dispatch(state: MultiGameState, command: MultiCommand, expectedR
         if (draft.turnIndex >= draft.scenario.turns) throw new RuleError('GAME_OVER', 'No turns remain');
         const closingTurn = draft.turnIndex;
 
-        // 1. Refresh all stock markets to the frozen reference path.
+        // 1. Refresh all listed stock markets to the frozen reference path.
+        //    Unlisted stocks (mid-game IPOs) wait silently until ipoTurnIndex.
         for (const asset of draft.scenario.assets) {
+          if (!isAssetListedAt(asset, closingTurn)) continue;
           const currentReference = currentReferencePrice(draft, asset.id);
           const newReference = asset.referenceClosesYen[closingTurn]!;
           const event = refreshAssetMarketAtClose(draft, asset.id, closingTurn, currentReference, newReference);
@@ -730,8 +748,24 @@ export function dispatch(state: MultiGameState, command: MultiCommand, expectedR
         // 2. Refresh all land parcel market values (no pending appraisal lock).
         events.push(...refreshLandMarketAtClose(draft, closingTurn));
 
-        // 3. Advance turn index and check horizon.
+        // 3. Advance turn index and emit IPO events for stocks listing on the new turn.
         draft.turnIndex = closingTurn + 1;
+        if (draft.turnIndex < draft.scenario.turns) {
+          for (const asset of draft.scenario.assets) {
+            if ((asset.ipoTurnIndex ?? 0) === draft.turnIndex && draft.turnIndex > 0) {
+              events.push({
+                type: 'AssetListed',
+                turnIndex: draft.turnIndex,
+                details: {
+                  assetId: asset.id,
+                  ticker: asset.ticker,
+                  name: asset.name,
+                  ipoPriceYen: asset.initialReferencePriceYen,
+                },
+              });
+            }
+          }
+        }
 
         // 4. Settle income, interest, maturing rollover, cash-first margin calls, and default/bankruptcy.
         const creditResult = settleMonthCloseCredit(draft, closingTurn);
@@ -813,10 +847,14 @@ export function getView(state: MultiGameState): MultiGameView {
     const market = state.markets[asset.id]!;
     const reference = currentReferencePrice(state, asset.id);
     const liquidity = assetLadderTotals(state, asset.id);
+    const ipoTurnIndex = asset.ipoTurnIndex ?? 0;
     return {
       assetId: asset.id,
       ticker: asset.ticker,
       name: asset.name,
+      sector: asset.sector,
+      listed: isAssetListedAt(asset, displayTurn),
+      ipoTurnIndex,
       priceYen: market.priceYen,
       referencePriceYen: reference,
       premiumToReferenceBp: priceDeviationBp(market.priceYen, reference),
@@ -830,10 +868,13 @@ export function getView(state: MultiGameState): MultiGameView {
     const position = state.positions[asset.id]!;
     const price = state.markets[asset.id]!.priceYen;
     const value = safeMul(position.qty, price, 'position view value');
+    const ipoTurnIndex = asset.ipoTurnIndex ?? 0;
     return {
       assetId: asset.id,
       ticker: asset.ticker,
       name: asset.name,
+      listed: isAssetListedAt(asset, displayTurn),
+      ipoTurnIndex,
       qty: position.qty,
       costYen: position.costYen,
       priceYen: price,
