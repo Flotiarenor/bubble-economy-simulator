@@ -745,11 +745,32 @@
       var terminal = activeView === 'overview' && ((v2State || multiState)
         ? !gameState.ended
         : (!gameState.over && !gameState.flags.interestShort));
+      var stockChartMode = activeView === 'stocks' && multiState && !gameState.ended;
       appRoot.setAttribute('data-shell', terminal ? 'overview' : 'page');
       if (terminal) {
         var model = G.overview.buildModel(gameState, overviewUi);
         overviewUi = model.ui;
         applyOverviewChart(model);
+      } else if (stockChartMode) {
+        var stockKey = overviewUi.stockSelected;
+        var rt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+        if (rt) {
+          var v = rt.getView(gameState);
+          var hasKey = stockKey && v.markets.some(function (m) { return m.assetId === stockKey && m.listed !== false; });
+          if (!hasKey) {
+            var pref = v.markets.find(function (m) { return m.assetId === '8058' && m.listed !== false; })
+              || v.markets.find(function (m) { return m.listed !== false; });
+            stockKey = pref ? pref.assetId : null;
+          }
+          if (stockKey) {
+            overviewUi.stockSelected = stockKey;
+            var stockModel = G.overview.buildModel(gameState, Object.assign({}, overviewUi, {
+              selectedAsset: stockKey,
+              selectorTab: 'stocks'
+            }));
+            applyOverviewChart(stockModel);
+          }
+        }
       }
       restoreFocus(marker);
     } catch (error) {
@@ -874,18 +895,22 @@
         dispatchMultiCommand({ type: 'AdvanceMonth' });
         return;
       case 'buyStock':
-        dispatchMultiCommand({
+        if (dispatchMultiCommand({
           type: 'BuyAsset',
           assetId: readValue('stock-ticker'),
           qty: readNumber('stock-qty')
-        });
+        })) {
+          overviewUi.stockQty = 0;
+        }
         return;
       case 'sellStock':
-        dispatchMultiCommand({
+        if (dispatchMultiCommand({
           type: 'SellAsset',
           assetId: readValue('stock-ticker'),
           qty: readNumber('stock-qty')
-        });
+        })) {
+          overviewUi.stockQty = 0;
+        }
         return;
       case 'buyLand':
         dispatchMultiCommand({
@@ -1051,6 +1076,43 @@
     if (!uiAction) return false;
     try {
       switch (uiAction) {
+        case 'select-stock': {
+          var stockId = target.getAttribute('data-asset-key');
+          if (!stockId) return true;
+          overviewUi.stockSelected = stockId;
+          overviewUi.stockQty = 0;
+          uiNotice = '';
+          renderApp();
+          return true;
+        }
+        case 'set-stock-side': {
+          var side = target.getAttribute('data-side');
+          if (side !== 'buy' && side !== 'sell') return true;
+          overviewUi.stockSide = side;
+          overviewUi.stockQty = 0;
+          uiNotice = '';
+          renderApp();
+          return true;
+        }
+        case 'set-stock-pct': {
+          var pctVal = Number(target.getAttribute('data-pct'));
+          if (!Number.isFinite(pctVal) || pctVal <= 0 || pctVal > 100) return true;
+          var multiRtPct = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+          if (!multiRtPct || !isEngineMulti()) return true;
+          var pctView = multiRtPct.getView(gameState);
+          var curStockId = readValue('stock-ticker') || overviewUi.stockSelected;
+          var curMkt = pctView.markets.find(function (m) { return m.assetId === curStockId; });
+          var curPos = pctView.positions.find(function (p) { return p.assetId === curStockId; });
+          if (!curMkt || !curPos) return true;
+          var curSide = overviewUi.stockSide === 'sell' ? 'sell' : 'buy';
+          var maxQty = curSide === 'buy'
+            ? (curMkt.priceYen > 0 ? Math.floor(pctView.cashYen / curMkt.priceYen) : 0)
+            : curPos.qty;
+          var computed = Math.floor((maxQty * pctVal) / 100);
+          overviewUi.stockQty = computed;
+          renderApp();
+          return true;
+        }
         case 'select-asset': {
           var key = target.getAttribute('data-asset-key');
           var group = G.overview.groupOf(gameState, key);

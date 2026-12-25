@@ -178,9 +178,10 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     const ui = Game.overview.defaultUi(state);
 
     const overviewHtml = Game.render.app(state, '', 'overview', ui);
-    expect(overviewHtml).toContain('data-engine-multi-badge');
     expect(overviewHtml).toContain('股票综合指数');
     expect(overviewHtml).toContain('结算下一月');
+    expect(overviewHtml).not.toContain('引擎结算价月线');
+    expect(overviewHtml).not.toContain('1984前置 + 真实历史');
     expect(overviewHtml).not.toContain('借新还息');
     expect(overviewHtml).not.toContain('土地账面');
 
@@ -194,7 +195,12 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(stocksHtml).toContain('8058');
     expect(stocksHtml).not.toContain('7211');
     expect(stocksHtml).toContain('data-action="buyStock"');
-    expect(stocksHtml).toContain('data-action="sellStock"');
+    expect(stocksHtml).toContain('data-ui-action="set-stock-side"');
+    expect(stocksHtml).toContain('data-ui-action="set-stock-pct"');
+    expect(stocksHtml).toContain('id="overview-chart-slot"');
+
+    const stocksSellHtml = Game.render.app(state, '', 'stocks', { ...ui, stockSide: 'sell' });
+    expect(stocksSellHtml).toContain('data-action="sellStock"');
 
     const landHtml = Game.render.app(state, '', 'land', ui);
     expect(landHtml).toContain('data-multi-route="land"');

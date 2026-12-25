@@ -781,10 +781,10 @@
       kind: 'candle',
       bars: built.bars,
       count: built.bars.length,
-      sourceNote: built.isMacro ? MACRO_SOURCE_NOTE : SOURCE_NOTE,
-      badgeLabel: built.isMacro ? '真实历史参考（只读）' : '1984前置 + 真实历史',
+      sourceNote: '',
+      badgeLabel: '',
       engineMulti: true,
-      engineV2: true
+      engineV2: false
     };
   };
 
