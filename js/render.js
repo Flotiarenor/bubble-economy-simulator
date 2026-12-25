@@ -353,11 +353,11 @@
     return /^\d{4}$/.test(code) ? ('img/icons/companies/' + code + '.svg') : null;
   }
 
-  function renderAssetRow(item) {
+  function renderAssetRow(item, hideEmptyLogoSlot) {
     var logoUrl = item ? companyLogoUrl(item.key) : null;
     var logoHtml = logoUrl
       ? '<span class="asset-logo-slot has-logo" aria-hidden="true"><img class="asset-logo-img" src="' + esc(logoUrl) + '" alt="" loading="lazy"></span>'
-      : '<span class="asset-logo-slot" aria-hidden="true"></span>';
+      : (hideEmptyLogoSlot ? '' : '<span class="asset-logo-slot" aria-hidden="true"></span>');
     return '<button type="button" class="asset-row' + (item.selected ? ' is-selected' : '')
       + '" data-ui-action="select-asset" data-asset-key="' + esc(item.key) + '"'
       + ' title="' + esc(item.name + ' · ' + item.sector) + '"'
@@ -451,7 +451,7 @@
       + legendItem('成交额', O.formatCompact(record.turnover), volumeTone, O.formatNumber(record.turnover)));
   };
 
-  R.overviewAssetRows = function (selector) {
+  R.overviewAssetRows = function (selector, hideEmptyLogoSlot) {
     if (selector.empty) {
       return '<div class="asset-empty" role="status"><span class="asset-empty-mark" aria-hidden="true">'
         + '<svg viewBox="0 0 24 24" width="22" height="22" fill="none">'
@@ -461,7 +461,7 @@
         + '<small>试试代码、名称，或清空筛选</small></div>';
     }
     var html = '';
-    for (var i = 0; i < selector.items.length; i++) html += renderAssetRow(selector.items[i]);
+    for (var i = 0; i < selector.items.length; i++) html += renderAssetRow(selector.items[i], hideEmptyLogoSlot);
     return html;
   };
 
@@ -515,7 +515,7 @@
         + ' aria-pressed="' + (selectorTab.active ? 'true' : 'false') + '">'
         + esc(selectorTab.label) + '</button>';
     }
-    var assetRows = R.overviewAssetRows(model.selector);
+    var assetRows = R.overviewAssetRows(model.selector, header.engineMulti === true);
     var selectorColumns = '';
     for (i = 0; i < model.selector.columns.length; i++) {
       var column = model.selector.columns[i];
@@ -1137,8 +1137,8 @@
       + '</div>'
       + '<dl class="order-summary">'
       + '<div><dt>最大可' + (side === 'buy' ? '买' : '卖') + '</dt><dd>' + num(side === 'buy' ? maxBuyQty : maxSellQty) + ' 股</dd></div>'
-      + '<div><dt>预估成交额</dt><dd>' + (estQty > 0 ? esc(multiWan(estAmountYen)) + ' 万元' : '—') + '</dd></div>'
-      + (side === 'sell' ? '<div><dt>卖出交易税 (1%)</dt><dd>' + (estQty > 0 ? '¥' + num(estTaxYen) : '—') + '</dd></div>' : '')
+      + '<div><dt>预估成交额</dt><dd data-stock-est-amount>' + (estQty > 0 ? esc(multiWan(estAmountYen)) + ' 万元' : '—') + '</dd></div>'
+      + (side === 'sell' ? '<div><dt>卖出交易税 (1%)</dt><dd data-stock-est-tax>' + (estQty > 0 ? '¥' + num(estTaxYen) : '—') + '</dd></div>' : '')
       + '<div><dt>当前盘口深度</dt><dd>买 ' + num(selectedMkt.bidLiquidityQty) + ' / 卖 ' + num(selectedMkt.askLiquidityQty) + '</dd></div>'
       + '</dl>'
       + '<button type="button" class="order-submit-btn ' + (side === 'buy' ? 'is-buy' : 'is-sell') + '"'

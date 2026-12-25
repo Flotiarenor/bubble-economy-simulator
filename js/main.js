@@ -1057,11 +1057,41 @@
     var model = G.overview.buildModel(gameState, overviewUi);
     overviewUi = model.ui;
     var list = appRoot.querySelector('[data-asset-list]');
-    if (list) list.innerHTML = G.render.overviewAssetRows(model.selector);
+    if (list) list.innerHTML = G.render.overviewAssetRows(model.selector, model.header && model.header.engineMulti === true);
     var box = appRoot.querySelector('.asset-search');
     if (box) box.classList.toggle('has-query', model.selector.hasQuery);
     var clear = appRoot.querySelector('.asset-search-clear');
     if (clear) clear.hidden = !model.selector.hasQuery;
+  }
+
+  function updateStockOrderEstimate(qtyValue) {
+    var qty = Number(qtyValue);
+    var valid = Number.isInteger(qty) && qty > 0;
+    overviewUi.stockQty = valid ? qty : 0;
+    var multiRt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+    if (!multiRt || !isEngineMulti() || !appRoot) return;
+    var curStockId = readValue('stock-ticker') || overviewUi.stockSelected;
+    var v = multiRt.getView(gameState);
+    var mkt = v.markets.find(function (m) { return m.assetId === curStockId; });
+    if (!mkt) return;
+    var amountEl = appRoot.querySelector('[data-stock-est-amount]');
+    var taxEl = appRoot.querySelector('[data-stock-est-tax]');
+    if (amountEl) {
+      if (valid) {
+        var amountYen = qty * mkt.priceYen;
+        amountEl.textContent = G.overview.formatNumber(Math.round((amountYen / 10000) * 100) / 100) + ' 万元';
+      } else {
+        amountEl.textContent = '—';
+      }
+    }
+    if (taxEl) {
+      if (valid) {
+        var taxYen = Math.ceil(qty * mkt.priceYen * 0.01);
+        taxEl.textContent = '¥' + G.overview.formatNumber(taxYen);
+      } else {
+        taxEl.textContent = '—';
+      }
+    }
   }
 
   function onAppInput(event) {
@@ -1070,6 +1100,10 @@
     if (target.matches('[data-asset-search]')) {
       overviewUi.query = target.value;
       refreshAssetList();
+      return;
+    }
+    if (target.matches('#stock-qty')) {
+      updateStockOrderEstimate(target.value);
       return;
     }
     if (target.matches('[data-stock-picker-search]')) {

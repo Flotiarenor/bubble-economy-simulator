@@ -449,6 +449,24 @@
     if (Array.isArray(pack.nikkei225) && pack.nikkei225.length) {
       var maxYmN = maxSettledYmFor(state);
       var currentYmN = monthLabelFor(state.scenario, Math.min(state.turnIndex, state.scenario.turns - 1));
+      // Aggregate real daily volume & turnover from the 24 curated TSE component stocks by date
+      var volByDate = {};
+      var turnByDate = {};
+      var packDates = pack.dates || [];
+      var assetsN = state.scenario.assets || [];
+      for (var ai = 0; ai < assetsN.length; ai++) {
+        var eqRows = pack.equities[assetsN[ai].id];
+        if (!eqRows) continue;
+        for (var ri = 0; ri < eqRows.length; ri++) {
+          var er = eqRows[ri];
+          var ed = packDates[er[0]];
+          if (!ed || ed.slice(0, 7) > maxYmN) break;
+          var ev = er[5] || 0;
+          volByDate[ed] = (volByDate[ed] || 0) + ev;
+          turnByDate[ed] = (turnByDate[ed] || 0) + Math.round(ev * er[4]);
+        }
+      }
+
       var nBars = [];
       var prevN = null;
       var firstCurrentMonthRow = null;
@@ -465,8 +483,8 @@
             high: Math.max(openN, closeN),
             low: Math.min(openN, closeN),
             close: closeN,
-            volume: 0,
-            turnover: 0,
+            volume: volByDate[dN] || 0,
+            turnover: turnByDate[dN] || 0,
             settled: true,
             engineMulti: true
           });
