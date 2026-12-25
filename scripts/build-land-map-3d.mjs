@@ -129,16 +129,17 @@ class FootprintStream {
 const rgb = (hex) => { const c = new THREE.Color(hex); return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]; };
 
 // ===========================================================================
-// PART 1: True Vector Base (2D Int16 quantized indexed groups)
+// PART 1: True Vector Base (2D Int16 quantized indexed groups + OSM coastline sea)
 // ===========================================================================
 function buildVectorBase() {
   const t0 = Date.now();
   const buckets = new Map();
   let maxAbsCoord = 1;
-  const getBucket = (y, hexColor) => {
-    const key = `${y}|${hexColor}`;
+  // Buckets keyed by (renderOrder, hexColor) so client draws with depthWrite=false + strict painter's order (zero Z-fighting!)
+  const getBucket = (order, hexColor) => {
+    const key = `${order}|${hexColor}`;
     let b = buckets.get(key);
-    if (!b) { b = { y, color: hexColor, verts: new FloatBuilder(1 << 14), idx: new Uint32Builder(1 << 15) }; buckets.set(key, b); }
+    if (!b) { b = { order, color: hexColor, verts: new FloatBuilder(1 << 14), idx: new Uint32Builder(1 << 15) }; buckets.set(key, b); }
     return b;
   };
   const track = (x, z) => { const ax = Math.abs(x), az = Math.abs(z); if (ax > maxAbsCoord) maxAbsCoord = ax; if (az > maxAbsCoord) maxAbsCoord = az; };
@@ -148,43 +149,110 @@ function buildVectorBase() {
     for (let i = 0; i < n; i++) out.push(new THREE.Vector2((ring[i][0] - CENTER.lon) * M_LON, -(ring[i][1] - CENTER.lat) * M_LAT));
     return out;
   };
-  const addFlatPolygon = (feature, y, hexColor) => {
+  const addTriangulatedRing = (contour, holes, order, hexColor) => {
+    if (contour.length < 3) return;
+    const faces = THREE.ShapeUtils.triangulateShape(contour, holes);
+    if (!faces.length) return;
+    const b = getBucket(order, hexColor);
+    const all = contour.concat(...holes);
+    const base = b.verts.n >> 1;
+    for (let i = 0; i < all.length; i++) { track(all[i].x, all[i].y); b.verts.push2(all[i].x, all[i].y); }
+    for (const f of faces) b.idx.push3(base + f[0], base + f[1], base + f[2]);
+  };
+  const addFlatPolygon = (feature, order, hexColor) => {
     const g = feature.geometry; if (!g || (g.type !== 'Polygon' && g.type !== 'MultiPolygon')) return;
     const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
-    const b = getBucket(y, hexColor);
     for (const poly of polys) {
       if (!poly.length) continue;
       const contour = projectRing(poly[0]); if (contour.length < 3) continue;
       const holes = [];
       for (let ri = 1; ri < poly.length; ri++) { const h = projectRing(poly[ri]); if (h.length >= 3) holes.push(h); }
-      const faces = THREE.ShapeUtils.triangulateShape(contour, holes);
-      if (!faces.length) continue;
-      const all = contour.concat(...holes);
-      const base = b.verts.n >> 1;
-      for (let i = 0; i < all.length; i++) { track(all[i].x, all[i].y); b.verts.push2(all[i].x, all[i].y); }
-      for (const f of faces) b.idx.push3(base + f[0], base + f[1], base + f[2]);
+      addTriangulatedRing(contour, holes, order, hexColor);
     }
   };
-  const addRibbonLine = (feature, width, y, hexColor) => {
+  const addRibbonCoords = (line, width, order, hexColor) => {
+    if (!line || line.length < 2) return;
+    const b = getBucket(order, hexColor); const half = width / 2;
+    for (let i = 0; i + 1 < line.length; i++) {
+      const x0 = (line[i][0] - CENTER.lon) * M_LON, z0 = -(line[i][1] - CENTER.lat) * M_LAT;
+      const x1 = (line[i + 1][0] - CENTER.lon) * M_LON, z1 = -(line[i + 1][1] - CENTER.lat) * M_LAT;
+      const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz); if (len < 1e-4) continue;
+      const nx = -dz / len * half, nz = dx / len * half;
+      const ax = x0 + nx, az = z0 + nz, bx = x1 + nx, bz = z1 + nz, cx = x1 - nx, cz = z1 - nz, dx2 = x0 - nx, dz2 = z0 - nz;
+      track(ax, az); track(bx, bz); track(cx, cz); track(dx2, dz2);
+      const i0 = b.verts.push2(ax, az), i1 = b.verts.push2(bx, bz), i2 = b.verts.push2(cx, cz), i3 = b.verts.push2(dx2, dz2);
+      b.idx.push3(i0, i1, i2); b.idx.push3(i0, i2, i3);
+    }
+  };
+  const addRibbonLine = (feature, width, order, hexColor) => {
     const g = feature.geometry; if (!g) return;
     const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
-    const b = getBucket(y, hexColor); const half = width / 2;
-    for (const line of lines) {
-      if (line.length < 2) continue;
-      for (let i = 0; i + 1 < line.length; i++) {
-        const x0 = (line[i][0] - CENTER.lon) * M_LON, z0 = -(line[i][1] - CENTER.lat) * M_LAT;
-        const x1 = (line[i + 1][0] - CENTER.lon) * M_LON, z1 = -(line[i + 1][1] - CENTER.lat) * M_LAT;
-        const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz); if (len < 1e-4) continue;
-        const nx = -dz / len * half, nz = dx / len * half;
-        const ax = x0 + nx, az = z0 + nz, bx = x1 + nx, bz = z1 + nz, cx = x1 - nx, cz = z1 - nz, dx2 = x0 - nx, dz2 = z0 - nz;
-        track(ax, az); track(bx, bz); track(cx, cz); track(dx2, dz2);
-        const i0 = b.verts.push2(ax, az), i1 = b.verts.push2(bx, bz), i2 = b.verts.push2(cx, cz), i3 = b.verts.push2(dx2, dz2);
-        b.idx.push3(i0, i1, i2); b.idx.push3(i0, i2, i3);
-      }
-    }
+    for (const line of lines) addRibbonCoords(line, width, order, hexColor);
   };
 
-  // 1. Landuse
+  // 0. OSM Coastline -> Tokyo Bay & Yokohama Port sea fill (order -90) + 81 reclaimed islands (order -85) + seawall outline (-55)
+  {
+    const seen = new Set(), segs = [];
+    for (const region of regions) {
+      const idx = region.split('_')[1];
+      const j = JSON.parse(fs.readFileSync(path.join(RAW_ROOT, region, `water_${idx}.geojson`), 'utf8'));
+      for (const f of j.features) {
+        const p = f.properties || {}, key = (p.type || 'way') + '/' + p.id;
+        if (seen.has(key)) continue; seen.add(key);
+        if ((p.tags || {}).natural !== 'coastline' || !f.geometry) continue;
+        const coords = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates;
+        if (coords && coords.length >= 2) {
+          segs.push(coords);
+          // Crisp seawall / pier shoreline stroke
+          addRibbonCoords(coords, 3.8, -55, '#3b82a6');
+        }
+      }
+    }
+    const pk = (pt) => pt[0].toFixed(6) + ',' + pt[1].toFixed(6);
+    const startMap = new Map(), used = new Uint8Array(segs.length);
+    for (let i = 0; i < segs.length; i++) {
+      const k = pk(segs[i][0]);
+      if (!startMap.has(k)) startMap.set(k, []);
+      startMap.get(k).push(i);
+    }
+    const endSet = new Set(segs.map((s) => pk(s[s.length - 1])));
+    const orderIdx = [];
+    for (let i = 0; i < segs.length; i++) if (!endSet.has(pk(segs[i][0]))) orderIdx.push(i);
+    for (let i = 0; i < segs.length; i++) if (endSet.has(pk(segs[i][0]))) orderIdx.push(i);
+
+    let islands = 0, seaChains = 0;
+    for (const startIdx of orderIdx) {
+      if (used[startIdx]) continue;
+      used[startIdx] = 1;
+      const pts = segs[startIdx].slice();
+      while (true) {
+        const ek = pk(pts[pts.length - 1]);
+        if (ek === pk(pts[0])) break;
+        const cands = startMap.get(ek);
+        const nxt = cands && cands.find((idx) => !used[idx]);
+        if (nxt == null) break;
+        used[nxt] = 1;
+        for (let k = 1; k < segs[nxt].length; k++) pts.push(segs[nxt][k]);
+      }
+      const isClosed = pk(pts[0]) === pk(pts[pts.length - 1]);
+      if (isClosed) {
+        // Reclaimed islands & piers (Odaiba, Haneda, Daikoku, Higashi-Ogishima, etc.) painted in land color above sea
+        addTriangulatedRing(projectRing(pts), [], -85, '#0f151e');
+        islands++;
+      } else if (pts.length >= 10) {
+        // Open mainland coastline (SW Yokohama -> NE Tokyo Bay): close around SE ocean corner
+        const seaRing = pts.slice();
+        const first = pts[0], last = pts[pts.length - 1];
+        const padLon = MAX_LON + 0.06, padLat = MIN_LAT - 0.06;
+        seaRing.push([padLon, last[1]], [padLon, padLat], [first[0], padLat]);
+        addTriangulatedRing(projectRing(seaRing), [], -90, '#123652');
+        seaChains++;
+      }
+    }
+    console.log('coastline sea:', seaChains, 'main chain(s),', islands, 'reclaimed islands');
+  }
+
+  // 1. Landuse / Parks (order -70, clearer contrast against #0f151e land base)
   {
     const seen = new Set();
     const green = new Set(['farmland', 'forest', 'grass', 'orchard', 'vineyard', 'meadow', 'recreation_ground', 'cemetery', 'allotments', 'plant_nursery']);
@@ -197,14 +265,14 @@ function buildVectorBase() {
         const p = f.properties || {}, key = (p.type || 'way') + '/' + p.id;
         if (seen.has(key)) continue; seen.add(key);
         const tg = p.tags || {}; let color = null;
-        if (leisureSet.has(tg.leisure)) color = tg.leisure === 'golf_course' ? '#1f3b2d' : tg.leisure === 'pitch' ? '#2a4032' : '#214034';
-        else if (naturalSet.has(tg.natural)) color = '#1b3228';
-        else if (green.has(tg.landuse)) color = ['farmland', 'orchard', 'vineyard', 'allotments', 'plant_nursery'].includes(tg.landuse) ? '#2a3928' : tg.landuse === 'cemetery' ? '#20302c' : '#1d352b';
-        if (color) addFlatPolygon(f, -0.26, color);
+        if (leisureSet.has(tg.leisure)) color = tg.leisure === 'golf_course' ? '#254a37' : tg.leisure === 'pitch' ? '#2f543e' : '#224838';
+        else if (naturalSet.has(tg.natural)) color = '#1d3b2d';
+        else if (green.has(tg.landuse)) color = ['farmland', 'orchard', 'vineyard', 'allotments', 'plant_nursery'].includes(tg.landuse) ? '#2f452d' : tg.landuse === 'cemetery' ? '#233b35' : '#204032';
+        if (color) addFlatPolygon(f, -70, color);
       }
     }
   }
-  // 2. Water polygons
+  // 2. Inland water polygons (rivers, moats, canals, ponds: order -60 + subtle shore outline -58)
   {
     const seen = new Set();
     for (const region of regions) {
@@ -213,15 +281,34 @@ function buildVectorBase() {
       for (const f of j.features) {
         const p = f.properties || {}, key = (p.type || 'way') + '/' + p.id;
         if (seen.has(key)) continue; seen.add(key);
-        const g = f.geometry; if (g && (g.type === 'Polygon' || g.type === 'MultiPolygon')) addFlatPolygon(f, -0.21, '#153c56');
+        const g = f.geometry;
+        if (g && (g.type === 'Polygon' || g.type === 'MultiPolygon')) {
+          addFlatPolygon(f, -60, '#17486a');
+        }
       }
     }
   }
-  // 3. Roads
+  // 3. Water lines (rivers, canals, streams: order -50)
+  {
+    const seen = new Set();
+    const widths = { river: 12, canal: 8, stream: 4.5, drain: 2.4, ditch: 2.4 };
+    for (const region of regions) {
+      const idx = region.split('_')[1];
+      const j = JSON.parse(fs.readFileSync(path.join(RAW_ROOT, region, `water_${idx}.geojson`), 'utf8'));
+      for (const f of j.features) {
+        const p = f.properties || {}, key = (p.type || 'way') + '/' + p.id;
+        if (seen.has(key)) continue; seen.add(key);
+        const ww = (p.tags || {}).waterway;
+        if (widths[ww]) addRibbonLine(f, widths[ww], -50, '#2a7199');
+      }
+    }
+  }
+  // 4. Roads strictly layered by hierarchy (tertiary -40 < secondary -35 < primary -30 < trunk -25 < motorway -20)
   {
     const seen = new Set();
     const widths = { motorway: 26, trunk: 22, primary: 16, secondary: 12, tertiary: 9, motorway_link: 10, trunk_link: 9, primary_link: 7, secondary_link: 6, tertiary_link: 5 };
     const colors = { motorway: '#7d8c9d', trunk: '#728293', primary: '#607283', secondary: '#4d5f70', tertiary: '#3d4d5d', motorway_link: '#6f7f90', trunk_link: '#68798a', primary_link: '#566879', secondary_link: '#485a6b', tertiary_link: '#394958' };
+    const orders = { tertiary_link: -42, tertiary: -40, secondary_link: -37, secondary: -35, primary_link: -32, primary: -30, trunk_link: -27, trunk: -25, motorway_link: -22, motorway: -20 };
     for (const region of regions) {
       const idx = region.split('_')[1];
       const j = JSON.parse(fs.readFileSync(path.join(RAW_ROOT, region, `roads_${idx}.geojson`), 'utf8'));
@@ -229,11 +316,11 @@ function buildVectorBase() {
         const p = f.properties || {}, key = (p.type || 'way') + '/' + p.id;
         if (seen.has(key)) continue; seen.add(key);
         const hw = (p.tags || {}).highway;
-        if (widths[hw]) addRibbonLine(f, widths[hw], 0.05, colors[hw]);
+        if (widths[hw]) addRibbonLine(f, widths[hw], orders[hw], colors[hw]);
       }
     }
   }
-  // 4. Railways
+  // 5. Railways (order -10, always crisp above roads)
   {
     const seen = new Set();
     const widths = { rail: 4.6, subway: 2.6, light_rail: 3.2, monorail: 3.0, tram: 3.0 };
@@ -247,29 +334,14 @@ function buildVectorBase() {
         const tg = p.tags || {}, rw = tg.railway;
         if (!widths[rw]) continue;
         if (tg.service && ['yard', 'siding', 'spur', 'crossover'].includes(tg.service)) continue;
-        addRibbonLine(f, widths[rw], 0.075, colors[rw]);
-      }
-    }
-  }
-  // 5. Water lines
-  {
-    const seen = new Set();
-    const widths = { river: 12, canal: 8, stream: 4.5, drain: 2.4, ditch: 2.4 };
-    for (const region of regions) {
-      const idx = region.split('_')[1];
-      const j = JSON.parse(fs.readFileSync(path.join(RAW_ROOT, region, `water_${idx}.geojson`), 'utf8'));
-      for (const f of j.features) {
-        const p = f.properties || {}, key = (p.type || 'way') + '/' + p.id;
-        if (seen.has(key)) continue; seen.add(key);
-        const ww = (p.tags || {}).waterway;
-        if (widths[ww]) addRibbonLine(f, widths[ww], 0.02, '#2f7396');
+        addRibbonLine(f, widths[rw], -10, colors[rw]);
       }
     }
   }
 
   const coordScale = maxAbsCoord / 32767;
   const invScale = 1 / coordScale;
-  const sortedBuckets = [...buckets.values()].sort((a, b) => a.y - b.y || a.color.localeCompare(b.color));
+  const sortedBuckets = [...buckets.values()].sort((a, b) => a.order - b.order || a.color.localeCompare(b.color));
   const chunks = [], groups = [];
   let byteOffset = 0, totalTriangles = 0;
   const appendAligned = (buf, align) => {
@@ -290,7 +362,7 @@ function buildVectorBase() {
     const idxArr = useU16 ? Uint16Array.from(b.idx.a.subarray(0, indexCount)) : b.idx.a.subarray(0, indexCount);
     const vertByteOffset = appendAligned(Buffer.from(qv.buffer, qv.byteOffset, qv.byteLength), 2);
     const indexByteOffset = appendAligned(Buffer.from(idxArr.buffer, idxArr.byteOffset, idxArr.byteLength), useU16 ? 2 : 4);
-    groups.push({ y: b.y, color: b.color, vertCount, indexCount, indexType: useU16 ? 'u16' : 'u32', vertByteOffset, indexByteOffset });
+    groups.push({ order: b.order, color: b.color, vertCount, indexCount, indexType: useU16 ? 'u16' : 'u32', vertByteOffset, indexByteOffset });
     totalTriangles += indexCount / 3;
   }
   const rawBuf = Buffer.concat(chunks);

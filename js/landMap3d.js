@@ -421,16 +421,18 @@
       state.controls = controls;
       flyPreset('marunouchi');
 
-      // Dark base apron beneath vector layers
+      // Dark land base apron beneath all vector layers (depthWrite=false eliminates all ground Z-fighting)
       var apron = new THREE.Mesh(
-        new THREE.PlaneGeometry(75000, 75000),
-        new THREE.MeshBasicMaterial({ color: 0x0d131b })
+        new THREE.PlaneGeometry(90000, 90000),
+        new THREE.MeshBasicMaterial({ color: 0x0f151e, depthWrite: false })
       );
       apron.rotation.x = -Math.PI / 2;
-      apron.position.y = -0.6;
+      apron.position.y = -0.35;
+      apron.renderOrder = -100;
       scene.add(apron);
 
-      // 1. True vector base (water, green, roads, railways)
+      // 1. True vector base (sea, islands, green, inland water, seawalls, roads, railways)
+      // Strict painter's order (renderOrder) + depthWrite=false -> zero ground Z-fighting.
       var vMeta = meta.vector;
       var vScale = vMeta.coordScale;
       for (var gi = 0; gi < vMeta.groups.length; gi++) {
@@ -448,10 +450,15 @@
         var vGeom = new THREE.BufferGeometry();
         vGeom.setAttribute('position', new THREE.BufferAttribute(vPos, 3));
         vGeom.setIndex(new THREE.BufferAttribute(vIdx.slice(), 1));
-        var vMesh = new THREE.Mesh(vGeom, new THREE.MeshBasicMaterial({ color: g.color, side: THREE.DoubleSide }));
-        vMesh.position.y = g.y;
+        var vMesh = new THREE.Mesh(vGeom, new THREE.MeshBasicMaterial({
+          color: g.color,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          depthTest: true
+        }));
+        vMesh.position.y = -0.25;
         vMesh.frustumCulled = false;
-        vMesh.renderOrder = -1;
+        vMesh.renderOrder = g.order != null ? g.order : -10;
         scene.add(vMesh);
       }
 
