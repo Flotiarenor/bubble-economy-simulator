@@ -90,8 +90,19 @@
     return sign + parts.join('.');
   }
 
+  var cachedViewState = null;
+  var cachedViewRev = -1;
+  var cachedViewResult = null;
+
   function viewOf(state) {
-    return requireEngine().getView(state);
+    if (state === cachedViewState && state.revision === cachedViewRev && cachedViewResult) {
+      return cachedViewResult;
+    }
+    var view = requireEngine().getView(state);
+    cachedViewState = state;
+    cachedViewRev = state.revision;
+    cachedViewResult = view;
+    return view;
   }
 
   function computeLandIndexAt(scenario, landValuesById) {

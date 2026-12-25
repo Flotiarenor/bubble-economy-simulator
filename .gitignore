@@ -7,3 +7,5 @@ Thumbs.db
 res/
 data/inbox/*
 !data/inbox/README.md
+img/map3d/*.bin
+img/map3d/*.png

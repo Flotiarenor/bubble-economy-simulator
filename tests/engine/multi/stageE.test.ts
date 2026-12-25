@@ -19,6 +19,7 @@ function loadDefaultMultiEntry(search = ''): { Game: any; EngineMulti: any; Engi
     'js/overviewMacroData.js',
     'js/overviewHistoryData.js',
     'js/companyProfiles.js',
+    'js/landMap3d.js',
     'js/engineV2Mode.js',
     'js/overviewMultiSource.js',
     'js/overviewV2Source.js',
@@ -73,6 +74,7 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
       'js/overviewMacroData.js',
       'js/overviewHistoryData.js',
       'js/companyProfiles.js',
+      'js/landMap3d.js',
       'js/engineV2Mode.js',
       'js/overviewMultiSource.js',
       'js/overviewSource.js',
@@ -123,10 +125,10 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
       { id: 'fx', label: '外汇' },
       { id: 'credit', label: '信贷' },
     ]);
-    // At turn 0: 1 stockIndex + 23 listed real stocks (7211 hidden pre-IPO) + 1 landIndex + 8 land
+    // At turn 0: 1 stockIndex + 23 listed real stocks (7211 hidden pre-IPO) + 1 landIndex + 60 land
     //            + 1 live policy rate + 6 daily futures (HG/NG pre-launch hidden) + 5 daily FX
-    //            + 4 monthly commodity series + 4 monthly macro rate series = 53
-    expect(SRC.getAssets(state)).toHaveLength(53);
+    //            + 4 monthly commodity series + 4 monthly macro rate series = 105
+    expect(SRC.getAssets(state)).toHaveLength(105);
     expect(SRC.getAsset(state, '7211')).toBeNull();
     expect(SRC.getAsset(state, 'FUT-NG')).toBeNull();
     expect(SRC.getAsset(state, '8058')).toMatchObject({ name: '三菱商事', sector: '综合商社' });
@@ -222,9 +224,10 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
 
     const landHtml = Game.render.app(state, '', 'land', ui);
     expect(landHtml).toContain('data-multi-route="land"');
+    expect(landHtml).toContain('id="land-3d-canvas-host"');
     expect(landHtml).toContain('L-001');
+    expect(landHtml).toContain('银座四丁目地王');
     expect(landHtml).toContain('data-action="buyLand"');
-    expect(landHtml).toContain('data-action="sellLandService"');
     expect(landHtml).not.toContain('公示中');
 
     const loansHtml = Game.render.app(state, '', 'loans', ui);
