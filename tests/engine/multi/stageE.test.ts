@@ -124,9 +124,11 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
       { id: 'credit', label: '信贷' },
     ]);
     // At turn 0: 1 stockIndex + 23 listed real stocks (7211 hidden pre-IPO) + 1 landIndex + 8 land
-    //            + 1 live policy rate + 13 curated macro/commodity/FX series = 47
-    expect(SRC.getAssets(state)).toHaveLength(47);
+    //            + 1 live policy rate + 6 daily futures (HG/NG pre-launch hidden) + 5 daily FX
+    //            + 4 monthly commodity series + 4 monthly macro rate series = 53
+    expect(SRC.getAssets(state)).toHaveLength(53);
     expect(SRC.getAsset(state, '7211')).toBeNull();
+    expect(SRC.getAsset(state, 'FUT-NG')).toBeNull();
     expect(SRC.getAsset(state, '8058')).toMatchObject({ name: '三菱商事', sector: '综合商社' });
     expect(SRC.getPeriods(state)).toEqual([
       { id: '1d', label: '日线', kind: 'candle' },
@@ -154,18 +156,17 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(monthly8058.bars[0].time).toBe('1984-01-01');
     expect(monthly8058.bars[12].time).toBe('1985-01-01');
 
-    // Read-only macro/commodity/FX series also include full 1984 prologue (12 + 1 = 13 bars at turn 0).
-    const oilT0 = SRC.getSeries(state, 'CMD-OIL', '1M');
-    expect(oilT0.available).toBe(true);
-    expect(oilT0.bars).toHaveLength(13);
-    expect(oilT0.bars[0].time).toBe('1984-01-01');
-    expect(oilT0.bars[12].time).toBe('1985-01-01');
-    expect(oilT0.bars[12].close).toBeGreaterThan(20);
+    // Daily futures & daily FX include full 1984 daily OHLC without future spoilers.
+    const wtiDaily = SRC.getSeries(state, 'FUT-CL', '1d');
+    expect(wtiDaily.available).toBe(true);
+    expect(wtiDaily.bars.length).toBeGreaterThan(200);
+    expect(wtiDaily.bars[0].time.startsWith('1984-01')).toBe(true);
+    expect(wtiDaily.bars[wtiDaily.bars.length - 1].time).toBe('1985-01-01');
 
-    const fxT0 = SRC.getSeries(state, 'FX-USDJPY', '1M');
-    expect(fxT0.available).toBe(true);
-    expect(fxT0.bars).toHaveLength(13);
-    expect(fxT0.bars[12].close).toBeGreaterThan(240);
+    const fxDaily = SRC.getSeries(state, 'FX-USDJPY', '1d');
+    expect(fxDaily.available).toBe(true);
+    expect(fxDaily.bars.length).toBeGreaterThan(200);
+    expect(fxDaily.bars[fxDaily.bars.length - 1].close).toBeGreaterThan(240);
 
     const policyT0 = SRC.getSeries(state, 'CR-POLICY', '1M');
     expect(policyT0.available).toBe(true);

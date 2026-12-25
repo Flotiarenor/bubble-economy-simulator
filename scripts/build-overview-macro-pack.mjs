@@ -60,12 +60,9 @@ function round3(n) {
 // Part 1: Macro, Commodities, FX (1983-12..1990-12 monthly)
 // ---------------------------------------------------------------------------
 const commodityTargets = [
-  { key: 'CMD-OIL', id: 'crude_oil_average', code: 'OIL', name: '国际原油均价', sector: '能源', category: '大宗商品（只读展示）', unit: '美元/桶' },
-  { key: 'CMD-GOLD', id: 'gold', code: 'XAU', name: '现货黄金', sector: '贵金属', category: '大宗商品（只读展示）', unit: '美元/盎司' },
-  { key: 'CMD-SILVER', id: 'silver', code: 'XAG', name: '现货白银', sector: '贵金属', category: '大宗商品（只读展示）', unit: '美元/盎司' },
-  { key: 'CMD-COPPER', id: 'copper', code: 'HG', name: '精炼铜', sector: '基本金属', category: '大宗商品（只读展示）', unit: '美元/吨' },
-  { key: 'CMD-ALUM', id: 'aluminum', code: 'ALI', name: '电解铝', sector: '基本金属', category: '大宗商品（只读展示）', unit: '美元/吨' },
-  { key: 'CMD-LNG', id: 'liquefied_natural_gas_japan', code: 'LNG-JP', name: '日本液化天然气', sector: '能源', category: '大宗商品（只读展示）', unit: '美元/百万英热' },
+  { key: 'CMD-COPPER', id: 'copper', code: 'CU-WB', name: '精炼铜（现货）', sector: '基本金属', category: '世界银行月度现货（只读）', unit: '美元/吨' },
+  { key: 'CMD-ALUM', id: 'aluminum', code: 'ALI', name: '电解铝（现货）', sector: '基本金属', category: '世界银行月度现货（只读）', unit: '美元/吨' },
+  { key: 'CMD-LNG', id: 'liquefied_natural_gas_japan', code: 'LNG-JP', name: '日本液化天然气', sector: '能源', category: '世界银行月度现货（只读）', unit: '美元/百万英热' },
 ];
 
 const commodityById = new Map(commodityTargets.map((item) => [item.id, new Map()]));
@@ -181,34 +178,6 @@ const seriesDefs = [
     source: 'World Bank Pink Sheet (curated)',
     values: materialize(commodityById.get(item.id), item.key),
   })),
-  {
-    key: 'FX-USDJPY',
-    group: 'fx',
-    kind: 'fx',
-    code: 'USD/JPY',
-    ticker: 'USDJPY',
-    name: '美元 / 日元',
-    sector: '主要外汇',
-    category: '即期月均汇率（只读）',
-    sectorTone: 'commerce',
-    unit: '日元/美元',
-    source: 'FRED EXJPUS (curated)',
-    values: usdJpySeries,
-  },
-  {
-    key: 'FX-JPY100',
-    group: 'fx',
-    kind: 'fx',
-    code: '100JPY/USD',
-    ticker: 'JPYUSD',
-    name: '百日元兑美元',
-    sector: '主要外汇',
-    category: '日元购买力视角（只读）',
-    sectorTone: 'commerce',
-    unit: '美元/百日元',
-    source: 'Derived from FRED EXJPUS',
-    values: jpy100Series,
-  },
   {
     key: 'CR-BOJ',
     group: 'credit',
@@ -344,11 +313,79 @@ const nikkei225 = [];
   }
 }
 
+// Also bundle real historical futures & FX daily OHLCV (1984-01..1990-12) from curated CSVs.
+const dailyMacroMeta = [];
+const dailyMacroSeries = {};
+{
+  const futAssets = parseCsvLines('futures/assets.csv').lines.map((l) => parseCsvLine(l));
+  const futRows = parseCsvLines('futures/ohlcv_daily.csv').lines.map((l) => l.split(','));
+  const byFut = new Map();
+  for (const r of futRows) {
+    const [d, id, o, h, l, c, v] = r;
+    if (d < '1984-01-01' || d > '1990-12-31') continue;
+    if (!byFut.has(id)) byFut.set(id, []);
+    const vol = v ? Math.max(0, Math.round(Number(v))) : 0;
+    byFut.get(id).push([d, Number(o), Number(h), Number(l), Number(c), vol]);
+  }
+  for (const a of futAssets) {
+    const [id, name, , sector, unit, , dateMin] = a;
+    const key = `FUT-${id}`;
+    const rows = (byFut.get(id) || []).sort((x, y) => x[0].localeCompare(y[0]));
+    if (!rows.length) continue;
+    dailyMacroMeta.push({
+      key,
+      group: 'commodities',
+      kind: 'commodity',
+      code: id,
+      ticker: id,
+      name,
+      sector,
+      category: '国际期货日线（只读）',
+      sectorTone: 'industry',
+      unit,
+      startYm: dateMin.slice(0, 7),
+    });
+    dailyMacroSeries[key] = rows;
+  }
+
+  const fxPairs = parseCsvLines('fx/pairs.csv').lines.map((l) => parseCsvLine(l));
+  const fxRows = parseCsvLines('fx/ohlcv_daily.csv').lines.map((l) => l.split(','));
+  const byFx = new Map();
+  for (const r of fxRows) {
+    const [d, id, o, h, l, c] = r;
+    if (d < '1984-01-01' || d > '1990-12-31') continue;
+    if (!byFx.has(id)) byFx.set(id, []);
+    byFx.get(id).push([d, Number(o), Number(h), Number(l), Number(c), 0]);
+  }
+  for (const p of fxPairs) {
+    const [id, code, name, unit, , dateMin] = p;
+    const key = `FX-${id}`;
+    const rows = (byFx.get(id) || []).sort((x, y) => x[0].localeCompare(y[0]));
+    if (!rows.length) continue;
+    dailyMacroMeta.push({
+      key,
+      group: 'fx',
+      kind: 'fx',
+      code,
+      ticker: id,
+      name,
+      sector: '主要外汇',
+      category: '外汇即期日线（只读）',
+      sectorTone: 'commerce',
+      unit,
+      startYm: dateMin.slice(0, 7),
+    });
+    dailyMacroSeries[key] = rows;
+  }
+}
+
 const equityPayload = {
-  version: 'equity-history-v2',
+  version: 'equity-history-v3',
   dates,
   equities: perAsset,
   nikkei225,
+  dailyMacroMeta,
+  dailyMacroSeries,
 };
 
 const equityJs = [

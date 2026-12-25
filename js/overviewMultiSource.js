@@ -133,6 +133,77 @@
     return 'industry';
   }
 
+  function dailyMacroMetaList() {
+    var pack = historyPack();
+    return pack && Array.isArray(pack.dailyMacroMeta) ? pack.dailyMacroMeta : [];
+  }
+
+  function findDailyMacroRows(key) {
+    var pack = historyPack();
+    return pack && pack.dailyMacroSeries && Array.isArray(pack.dailyMacroSeries[key])
+      ? pack.dailyMacroSeries[key]
+      : null;
+  }
+
+  function isDailyMacroVisible(meta, state) {
+    if (!meta || !meta.startYm) return true;
+    var currentYm = monthLabelFor(state.scenario, Math.min(state.turnIndex, state.scenario.turns - 1));
+    return currentYm >= meta.startYm;
+  }
+
+  function buildDailyMacroBars(state, key, periodId) {
+    var rows = findDailyMacroRows(key);
+    if (!rows || !rows.length) return null;
+    var maxYm = maxSettledYmFor(state);
+    var currentYm = monthLabelFor(state.scenario, Math.min(state.turnIndex, state.scenario.turns - 1));
+    var daily = [];
+    var firstCurrentRow = null;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var d = r[0];
+      var ym = d.slice(0, 7);
+      if (ym <= maxYm) {
+        var vol = r[5] || 0;
+        daily.push({
+          time: d,
+          open: r[1],
+          high: r[2],
+          low: r[3],
+          close: r[4],
+          volume: vol,
+          turnover: Math.round(vol * r[4]),
+          settled: true,
+          engineMulti: true,
+          readOnlyMacro: true
+        });
+      } else if (!state.ended && ym === currentYm && !firstCurrentRow) {
+        firstCurrentRow = r;
+        break;
+      } else if (ym > currentYm) {
+        break;
+      }
+    }
+    if (!state.ended && firstCurrentRow) {
+      var prevC = daily.length ? daily[daily.length - 1].close : firstCurrentRow[1];
+      daily.push({
+        time: monthTimeFor(state.scenario, state.turnIndex),
+        open: prevC,
+        high: Math.max(prevC, firstCurrentRow[2]),
+        low: Math.min(prevC, firstCurrentRow[3]),
+        close: firstCurrentRow[4],
+        volume: firstCurrentRow[5] || 0,
+        turnover: Math.round((firstCurrentRow[5] || 0) * firstCurrentRow[4]),
+        settled: false,
+        engineMulti: true,
+        readOnlyMacro: true
+      });
+    }
+    if (!daily.length) return null;
+    if (periodId === '1w') return aggregateBars(daily, mondayOf);
+    if (periodId === '1M') return aggregateBars(daily, function (d) { return d.slice(0, 7) + '-01'; });
+    return daily;
+  }
+
   function macroSeriesList() {
     var pack = G.overviewMacroData;
     return pack && Array.isArray(pack.series) ? pack.series : [];
@@ -266,7 +337,31 @@
       simulated: true
     });
 
-    // Read-only curated macro/commodity/FX historical reference series
+    // Read-only curated daily futures & FX reference series (visible once historically launched)
+    var dailyMetas = dailyMacroMetaList();
+    for (var dm = 0; dm < dailyMetas.length; dm++) {
+      var dItem = dailyMetas[dm];
+      if (!isDailyMacroVisible(dItem, state)) continue;
+      out.push({
+        key: dItem.key,
+        kind: dItem.kind,
+        group: dItem.group,
+        code: dItem.code,
+        ticker: dItem.ticker || dItem.code,
+        name: dItem.name,
+        subtitle: dItem.name + ' · ' + dItem.category,
+        sector: dItem.sector,
+        category: dItem.category,
+        sectorTone: dItem.sectorTone || 'neutral',
+        avatar: dItem.kind,
+        unit: dItem.unit,
+        engineMulti: true,
+        readOnlyMacro: true,
+        simulated: false
+      });
+    }
+
+    // Read-only curated monthly macro/commodity reference series
     var macroList = macroSeriesList();
     for (var k = 0; k < macroList.length; k++) {
       var m = macroList[k];
@@ -634,6 +729,11 @@
       return { bars: bars, view: view, isMacro: false, hasVolume: false };
     }
 
+    var dailyMacroBars = buildDailyMacroBars(state, key, period);
+    if (dailyMacroBars && dailyMacroBars.length) {
+      return { bars: dailyMacroBars, view: view, isMacro: true, hasVolume: true };
+    }
+
     var macro = findMacroSeries(key);
     if (macro && Array.isArray(macro.values) && macro.values.length > 1) {
       var pack = G.overviewMacroData || {};
@@ -805,7 +905,7 @@
 
   SRC.getDefaultAsset = function (state, tab) {
     if (tab === 'land') return 'land-index';
-    if (tab === 'commodities') return 'CMD-IDX';
+    if (tab === 'commodities') return findDailyMacroRows('FUT-CL') ? 'FUT-CL' : 'CMD-IDX';
     if (tab === 'fx') return 'FX-USDJPY';
     if (tab === 'credit') return 'CR-POLICY';
     return 'index';
