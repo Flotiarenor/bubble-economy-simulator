@@ -1,8 +1,8 @@
 # 旧引擎 → 新 TS 核心：迁移契约与进度
 
-当前分支 `refactor/engine-v2`。本文件是旧原型经营玩法迁移到新核心的状态台账；每完成一个阶段更新状态，不把旧 bug 写进新引擎，也不把真实历史数据/UI 作为引擎迁移阻塞项。
+当前分支 `main`。本文件是旧原型经营玩法迁移到新核心的状态台账；每完成一个阶段更新状态，不把旧 bug 写进新引擎，也不把真实历史数据/UI 作为引擎迁移阻塞项。
 
-当前进度：数据口径整理与提交完成；Stage A、B、C、D 核心迁移与测试已完成；Stage E（产品界面接入与退役旧运行时）及地产地图标记购买 UI 待开始。默认主界面仍由旧原型引擎提供，Phase 1 预览只是过渡。
+当前进度：数据口径整理与提交完成；Stage A、B、C、D 核心迁移与 Stage E 默认入口切换（新多资产引擎接入产品界面、停止加载旧原型运行时）均已完成并通过验证。地产地图 PNG 底图/浮标 UI、新引擎自身风控细节优化、真实历史数据接入与视觉打磨作为后续阶段推进。
 
 ## 1. 已拍板的迁移口径
 
@@ -37,7 +37,7 @@
 | 旧能力 | 新引擎状态 | 说明 |
 |---|---|---|
 | 72 回合、1985-01..1990-12、3 幕 | **已完成（Stage A）** | Scenario `turns=72`、`acts`、月历、回合 `turnIndex`；末回合后 `HORIZON` |
-| 环境/政策时间线 | **部分（Stage A）** | Scenario 每回合已有年化政策率、股票折扣/LTV、新借短债比例、续借基础；尚未被信用消费 |
+| 环境/政策时间线 | **已完成（Stage A–C）** | Scenario 每回合年化政策率、股票/土地折扣与 LTV、新借短债比例、续借基础、股息/租金率均已接入信用与月结 |
 | 12 只旧股票的名称/初始参考/独立行情 | **已完成（Stage A）** | S-001..S-012；冻结合成参考收盘（非真实历史、非旧精确轨迹）；每资产独立五池/阶梯 |
 | 8 块土地、整块买卖、土地估值 | **已完成（Stage B）** | L-001..L-008，保留 `x/y` 坐标供后续地图 UI；当前市场价成交，不保留 pending 锁价 |
 | 统一报价/五池/逐档成交/拆单不变性 | **已完成（Phase1 + Stage A 泛化）** | 12 资产各自拥有五池库存/阶梯/价格冲击；拆单最终价相同、费用不更低 |
@@ -58,7 +58,8 @@
 | 多资产月报/历史 | **已完成（Stage D）** | 月报含 12 股、8 地块、合同、股息/租金、强平次数、新闻压力与指数；日/分时投影后置 |
 | 确定性 RNG | **已完成（Stage C）** | `src/engine/multi/rng.ts`，仅用于续借审批并记录 `seed/state/drawCount` |
 | 存档/版本/校验 | **已完成（Stage A–D schema v2）** | 不静默导入旧档；严格校验股票、地产、合同、回执/月报/新闻；旧档拒绝 |
-| 旧 UI、Bridge 预览、真实历史、日/分时投影 | **后置（Stage E）** | 地产地图 UI 计划采用低体积 PNG 底图 + 浮标覆盖层（`res/map` 为 26.9 MB OpenHistoricalMap 原始 OSM XML，后续离线渲染为轻量 PNG） |
+| 默认产品界面接入与旧运行时退役 | **已完成（Stage E）** | `index.html` 默认由 `EngineMulti`（`src/engine/multi`）驱动，已移除所有旧原型引擎脚本；总览/资产/股票/地产/贷款 5 页全部接入只读视图与公开 `dispatch` |
+| 地图 PNG 底图、真实历史、日/分时投影、视觉打磨 | **后置** | 地产地图 UI 计划将 `res/map`（26.9 MB OpenHistoricalMap 原始 OSM XML）离线渲染为轻量 PNG 底图 + 浮标覆盖层；真实数据与日/分时投影后置 |
 
 ### Stage A 实际交付
 
@@ -96,20 +97,21 @@
 - 新闻 `N-001`..`N-015`、`MarkNewsRead` 已读、收购压力表 `acquisitionGauge` 合入 Legacy72 Scenario（`rulesVersion: 'stage-d-v1'`）；多资产月报与视图输出完整。
 - 验收：`tests/engine/multi/stageD.test.ts`（2/2 通过）；`npm run typecheck` 通过；Vitest 51/51 通过。
 
-### Stage E — 新引擎接入产品界面并退役旧运行时【待开始，必须晚于 B/C/D】
-- 为多资产引擎编写只读视图适配，让总览、股票详情、地产页、独立贷款页都读同一份新状态；交易/借款/还款分别走对应页面的新命令。
-- 页面分工遵守设计说明：总览只做观察、消息、月结；股票详情承载个股交易；贷款单独成页；不再把调试控制台的一页式布局当产品首页。
-- 默认入口切到新引擎，旧的单资产 Phase 1 过渡预览退出或仅保留为开发入口；旧原型的引擎/动作/行情脚本不再由默认页面加载。
-- 迁移/退役旧引擎运行时；旧原型仅留在归档分支和旧测试参考中。更新 README、AGENTS.md、设计说明与迁移台账；记录实际验证过的浏览器流程。
-- 验收：在浏览器里由新引擎完成完整可玩流程；不再调用旧账本/旧动作；旧归档测试仍可按需单独运行；默认入口与文档状态一致。
+### Stage E — 新引擎接入产品界面并退役旧运行时【已完成】
+- `src/bridge/browser.ts` 新增冻结的 `window.EngineMulti`（仅暴露 `src/engine/multi/index.ts` 公开表面，不暴露内部 mutate 函数），同时保留 `window.EngineV2` 维持 Phase 1 兼容测试与 `?engine=v2` 预览。
+- 新增 `js/overviewMultiSource.js` 只读视图适配器，并在 `js/engineV2Mode.js`、`js/overviewSource.js`、`js/overview.js` 中接入 `schemaVersion: 2` 多资产路由。
+- `js/render.js` 与 `js/main.js` 按设计说明页面分工完成 5 个产品页面（总览、资产、股票、地产、贷款）与终局页接入：所有状态修改唯一经 `EngineMulti.dispatch` 执行（`BuyAsset`、`SellAsset`、`BuyLand`、`SellLand`、`ExecuteService(B-003)`、`Borrow`、`Repay`、`MarkNewsRead`、`AdvanceMonth`）。
+- `index.html` 默认入口已切至 `EngineMulti`，彻底停止加载旧原型脚本（`js/balance.js`、`js/assets.js`、`js/state.js`、`js/simulate.js`、`js/actions.js`、`js/marketFixedData.js`、`js/marketData.js`）；旧原型仅保留于归档脚本与 `npm run test:legacy`（93 项）供回归参考。
+- 验收：`tests/engine/multi/stageE.test.ts`（4/4 通过，在零旧脚本沙盒下验证默认入口、5 路由渲染、公开 API 边界与端到端业务流）；`npm run typecheck`、Vitest 55/55、`npm run build`、`npm run test:legacy` 93/93 全部通过。
 
 ### 后置（不阻塞引擎迁移完成）
 真实历史数据/宏观信息页、个股真实历史、日线/分时/秒线投影、完整旧 UI 多资产适配、视觉重做；这些在引擎能力稳定且数据/产品另行决定后接。
 
 ### 下一步执行顺序摘要
 
-1. Stage E：为多资产引擎（`src/engine/multi`）编写只读视图适配，切默认入口、停止加载并退役旧引擎；同时将 `res/map`（26.9 MB OpenHistoricalMap 原始 OSM XML）离线渲染为轻量 PNG 建筑底图，配合浮标卡片与状态徽章完成地产地图购买界面。
-2. 随后再推进真实历史数据接入、日线/分时投影与视觉细节打磨。
+1. **新引擎自身风控与语义打磨**：优化股票追保强平粒度（避免微小缺口整仓清盘）、明确跨幕月结的政策回合口径，并补齐 Stage B–D 强平/跨池隔离/违约/坏档拒绝等深度风控测试。
+2. **地产地图底图离线预处理与浮标 UI**：将 `res/map`（26.9 MB OpenHistoricalMap 原始 OSM XML）离线渲染为轻量 PNG 底图，配合浮标卡片与状态徽章完成地产地图购买界面。
+3. **真实历史数据接入、日线/分时投影与视觉细节打磨**。
 
 每一阶段都应独立提交并保留测试记录；不要跳过 B/C/D 直接做 E，也不要为了旧页面表单方便把旧规则搬回新引擎。
 
