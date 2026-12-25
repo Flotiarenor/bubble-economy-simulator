@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import * as THREE from '../lib/three/three.module.js';
 import { REAL_JAPAN60_LAND_SEEDS } from '../src/engine/multi/data/realJapan60Land';
 
 const RAW_ROOT = 'res/地图';
@@ -35,7 +36,7 @@ const WORLD_MAX_Z = -(MIN_LAT - CENTER_LAT) * M_PER_DEG_LAT;
 const WORLD_W = WORLD_MAX_X - WORLD_MIN_X;
 const WORLD_H = WORLD_MAX_Z - WORLD_MIN_Z;
 
-const TEX_SIZE = 2048;
+const TEX_SIZE = 3072;
 const SKYLINE_MIN_HEIGHT = 25; // meters for background skyline outside parcels
 
 // ---------------------------------------------------------------------------
@@ -269,7 +270,7 @@ function resolveHeight(tags: Record<string, string | undefined>): number {
   return heightFallback(tags);
 }
 
-// Simple fan/earclip extrusion (fast & clean for convex/simple building footprints)
+// Exact Earclip roof triangulation via THREE.ShapeUtils (matches res/地图预览, zero missing faces on concave buildings)
 function extrudeFootprint(
   xs: Float32Array,
   zs: Float32Array,
@@ -284,11 +285,11 @@ function extrudeFootprint(
     const j = (i + 1) % n;
     area2 += xs[i]! * zs[j]! - xs[j]! * zs[i]!;
   }
-  // Roof color & shaded walls (neutral white-grey for parcels so material tinting works cleanly!)
-  const roof = isParcel ? [242, 245, 250] : [172, 182, 194];
-  const wallL = isParcel ? [210, 216, 224] : [132, 142, 156];
-  const wallM = isParcel ? [184, 192, 202] : [108, 118, 132];
-  const wallR = isParcel ? [156, 166, 178] : [86, 96, 108];
+  // Neutral bright-to-shaded vertex colors for parcels so material.color tinting stays crisp & readable
+  const roof = isParcel ? [242, 246, 250] : [201, 208, 216];
+  const wallL = isParcel ? [206, 214, 224] : [149, 160, 173];
+  const wallM = isParcel ? [176, 186, 198] : [120, 133, 146];
+  const wallR = isParcel ? [146, 158, 172] : [95, 106, 118];
 
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
@@ -302,9 +303,16 @@ function extrudeFootprint(
     posB.pushTri(xs[i]!, 0, zs[i]!, xs[j]!, h, zs[j]!, xs[i]!, h, zs[i]!);
     colB.pushTriColor(col[0]!, col[1]!, col[2]!);
   }
-  // Roof fan from vertex 0 (compact & fast for architectural massing)
-  for (let i = 1; i < n - 1; i++) {
-    posB.pushTri(xs[0]!, h, zs[0]!, xs[i]!, h, zs[i]!, xs[i + 1]!, h, zs[i + 1]!);
+  const contour = new Array<THREE.Vector2>(n);
+  for (let ci = 0; ci < n; ci++) contour[ci] = new THREE.Vector2(xs[ci]!, zs[ci]!);
+  const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+  for (let fi = 0; fi < faces.length; fi++) {
+    const fce = faces[fi]!;
+    posB.pushTri(
+      xs[fce[0]!]!, h, zs[fce[0]!]!,
+      xs[fce[1]!]!, h, zs[fce[1]!]!,
+      xs[fce[2]!]!, h, zs[fce[2]!]!,
+    );
     colB.pushTriColor(roof[0]!, roof[1]!, roof[2]!);
   }
 }
@@ -433,16 +441,42 @@ for (const region of regions) {
       const cx = sumX / n;
       const cz = sumZ / n;
 
-      // Bake building footprint into ground texture & heightfield (dense urban fabric)
-      const px = worldToPxX(cx);
-      const py = worldToPxY(cz);
-      if (px >= 0 && px < TEX_SIZE && py >= 0 && py < TEX_SIZE) {
-        const off = py * TEX_SIZE + px;
-        if (h > heightField[off]!) heightField[off] = h;
-        const shade = Math.min(96, 44 + Math.round(h * 1.1));
-        albedo[off * 3] = shade;
-        albedo[off * 3 + 1] = Math.min(108, shade + 6);
-        albedo[off * 3 + 2] = Math.min(122, shade + 14);
+      // Rasterize actual building footprint bounding-box/polygon onto ground albedo & heightfield
+      // so low-rise urban fabric forms crisp blocks instead of 1px salt-and-pepper noise.
+      let minPx = TEX_SIZE, maxPx = -1, minPy = TEX_SIZE, maxPy = -1;
+      for (let vi = 0; vi < n; vi++) {
+        const vx = worldToPxX(xs[vi]!);
+        const vy = worldToPxY(zs[vi]!);
+        if (vx < minPx) minPx = vx;
+        if (vx > maxPx) maxPx = vx;
+        if (vy < minPy) minPy = vy;
+        if (vy > maxPy) maxPy = vy;
+      }
+      minPx = Math.max(0, minPx); maxPx = Math.min(TEX_SIZE - 1, maxPx);
+      minPy = Math.max(0, minPy); maxPy = Math.min(TEX_SIZE - 1, maxPy);
+      if (minPx <= maxPx && minPy <= maxPy) {
+        const shade = Math.min(118, 52 + Math.round(h * 1.4));
+        const bR = shade, bG = Math.min(126, shade + 6), bB = Math.min(138, shade + 13);
+        const cappedH = Math.min(24, h);
+        if (maxPx - minPx <= 2 && maxPy - minPy <= 2) {
+          for (let py = minPy; py <= maxPy; py++) {
+            const rowOff = py * TEX_SIZE;
+            for (let px = minPx; px <= maxPx; px++) {
+              const off = rowOff + px;
+              if (cappedH > heightField[off]!) heightField[off] = cappedH;
+              albedo[off * 3] = bR;
+              albedo[off * 3 + 1] = bG;
+              albedo[off * 3 + 2] = bB;
+            }
+          }
+        } else {
+          const pxs = new Int32Array(n), pys = new Int32Array(n);
+          for (let vi = 0; vi < n; vi++) {
+            pxs[vi] = worldToPxX(xs[vi]!);
+            pys[vi] = worldToPxY(zs[vi]!);
+          }
+          fillPolygonPx(pxs, pys, n, bR, bG, bB, cappedH);
+        }
       }
 
       const parcel = findContainingParcel(cx, cz);
@@ -462,23 +496,36 @@ for (const region of regions) {
 }
 console.log(`Pass 3 (buildings) done in ${Date.now() - tStart}ms`, { totalBuildings, parcelBuildings, skylineBuildings });
 
-// Generate Sobel normal map from heightField
+// Light 3x3 smoothing pass on heightField to produce clean, artifact-free Sobel normals
+const smoothH = new Float32Array(TEX_SIZE * TEX_SIZE);
+for (let y = 1; y < TEX_SIZE - 1; y++) {
+  const row = y * TEX_SIZE;
+  for (let x = 1; x < TEX_SIZE - 1; x++) {
+    smoothH[row + x] = (
+      heightField[row - TEX_SIZE + x - 1]! + 2 * heightField[row - TEX_SIZE + x]! + heightField[row - TEX_SIZE + x + 1]! +
+      2 * heightField[row + x - 1]! + 4 * heightField[row + x]! + 2 * heightField[row + x + 1]! +
+      heightField[row + TEX_SIZE + x - 1]! + 2 * heightField[row + TEX_SIZE + x]! + heightField[row + TEX_SIZE + x + 1]!
+    ) / 16;
+  }
+}
+
+// Generate clean tangent-space Sobel normal map from smoothed heightField
 const normalRgb = new Uint8Array(TEX_SIZE * TEX_SIZE * 3);
-const strength = 0.22;
+const strength = 0.09;
 for (let y = 0; y < TEX_SIZE; y++) {
   const ym = Math.max(0, y - 1);
   const yp = Math.min(TEX_SIZE - 1, y + 1);
   for (let x = 0; x < TEX_SIZE; x++) {
     const xm = Math.max(0, x - 1);
     const xp = Math.min(TEX_SIZE - 1, x + 1);
-    const tl = heightField[ym * TEX_SIZE + xm]!;
-    const t = heightField[ym * TEX_SIZE + x]!;
-    const tr = heightField[ym * TEX_SIZE + xp]!;
-    const l = heightField[y * TEX_SIZE + xm]!;
-    const r = heightField[y * TEX_SIZE + xp]!;
-    const bl = heightField[yp * TEX_SIZE + xm]!;
-    const b = heightField[yp * TEX_SIZE + x]!;
-    const br = heightField[yp * TEX_SIZE + xp]!;
+    const tl = smoothH[ym * TEX_SIZE + xm]!;
+    const t = smoothH[ym * TEX_SIZE + x]!;
+    const tr = smoothH[ym * TEX_SIZE + xp]!;
+    const l = smoothH[y * TEX_SIZE + xm]!;
+    const r = smoothH[y * TEX_SIZE + xp]!;
+    const bl = smoothH[yp * TEX_SIZE + xm]!;
+    const b = smoothH[yp * TEX_SIZE + x]!;
+    const br = smoothH[yp * TEX_SIZE + xp]!;
     const dx = ((tr + 2 * r + br) - (tl + 2 * l + bl)) * strength;
     const dy = ((bl + 2 * b + br) - (tl + 2 * t + tr)) * strength;
     const nz = 1.0;

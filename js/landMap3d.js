@@ -30,13 +30,26 @@
     pointerDownPos: null
   };
 
-  var PRESETS = {
-    full:     { cam: [0, 22000, 21000],       target: [0, 0, -1000] },
-    marunouchi: { cam: [11800, 1450, -9600],  target: [11700, 20, -11400] },
-    shinjuku: { cam: [5400, 1400, -10900],    target: [5450, 40, -12800] },
-    bay:      { cam: [13000, 2600, -5600],    target: [12500, 0, -8800] },
-    west:     { cam: [2800, 2800, -3200],     target: [2500, 0, -6800] },
-    yokohama: { cam: [300, 2200, 15400],      target: [-100, 0, 12800] }
+  // Projection constants matching build-land-map-3d.ts & res/地图预览
+  var CENTER_LON = 139.6347974;
+  var CENTER_LAT = 35.57542345;
+  var M_PER_DEG_LAT = 111320;
+  var M_PER_DEG_LON = 111320 * Math.cos(35.575 * Math.PI / 180);
+
+  function lonLatToWorld(lon, lat) {
+    return {
+      x: (lon - CENTER_LON) * M_PER_DEG_LON,
+      z: -(lat - CENTER_LAT) * M_PER_DEG_LAT
+    };
+  }
+
+  var PRESET_COORDS = {
+    full:       { lon: 139.655, lat: 35.585, dx: 0,    dy: 26000, dz: 24000 },
+    marunouchi: { lon: 139.765, lat: 35.678, dx: -520, dy: 1150,  dz: 1550 },
+    shinjuku:   { lon: 139.696, lat: 35.691, dx: -480, dy: 1050,  dz: 1450 },
+    bay:        { lon: 139.768, lat: 35.642, dx: -800, dy: 2200,  dz: 2900 },
+    west:       { lon: 139.648, lat: 35.632, dx: -700, dy: 2400,  dz: 3100 },
+    yokohama:   { lon: 139.634, lat: 35.456, dx: -650, dy: 1450,  dz: 1950 }
   };
 
   // Highlight priority landmarks visible even when zoomed out
@@ -59,15 +72,15 @@
     var selected = id === state.selectedId;
     var hovered = id === state.hoveredId;
     if (selected) {
-      return { color: owned ? 0x52f2b0 : 0xffdf6b, emissive: owned ? 0x165e40 : 0x5c4200 };
+      return { color: owned ? 0x4ef2ae : 0xffe478 };
     }
     if (hovered) {
-      return { color: owned ? 0x3ce09b : 0xffcc42, emissive: owned ? 0x0d3d29 : 0x3d2b00 };
+      return { color: owned ? 0x3ad996 : 0xffcc47 };
     }
     if (owned) {
-      return { color: 0x2ebd85, emissive: 0x093020 };
+      return { color: 0x2ebd85 };
     }
-    return { color: 0xe2a93b, emissive: 0x241803 };
+    return { color: 0xe6ad3e };
   }
 
   function applyParcelColors() {
@@ -78,7 +91,6 @@
       if (!mesh || !mesh.material) continue;
       var st = styleForParcel(id);
       mesh.material.color.setHex(st.color);
-      mesh.material.emissive.setHex(st.emissive);
     }
   }
 
@@ -193,16 +205,17 @@
     if (!state.manifest || !state.camera || !state.controls) return;
     var p = state.manifest.parcels.find(function (item) { return item.id === parcelId; });
     if (!p) return;
-    state.controls.target.set(p.cx, Math.min(40, p.topY * 0.4), p.cz);
-    state.camera.position.set(p.cx + 420, Math.max(850, p.topY * 4 + 620), p.cz + 1150);
+    state.controls.target.set(p.cx, Math.min(30, p.topY * 0.35), p.cz);
+    state.camera.position.set(p.cx - 420, Math.max(720, p.topY * 3.5 + 520), p.cz + 1100);
     state.controls.update();
   }
 
   function flyPreset(presetKey) {
-    var preset = PRESETS[presetKey] || PRESETS.full;
+    var preset = PRESET_COORDS[presetKey] || PRESET_COORDS.full;
     if (!state.camera || !state.controls) return;
-    state.camera.position.set(preset.cam[0], preset.cam[1], preset.cam[2]);
-    state.controls.target.set(preset.target[0], preset.target[1], preset.target[2]);
+    var pt = lonLatToWorld(preset.lon, preset.lat);
+    state.controls.target.set(pt.x, 0, pt.z);
+    state.camera.position.set(pt.x + preset.dx, preset.dy, pt.z + preset.dz);
     state.controls.update();
   }
 
@@ -245,60 +258,73 @@
       state.renderer = renderer;
 
       var scene = new THREE.Scene();
-      scene.fog = new THREE.FogExp2(0x0b0e11, 0.000018);
       state.scene = scene;
 
-      var camera = new THREE.PerspectiveCamera(45, 16 / 10, 20, 120000);
-      camera.position.set(11800, 3200, -7200);
+      // Exact camera & OrbitControls feel matched 1:1 to res/地图预览/index.html
+      var camera = new THREE.PerspectiveCamera(42, 16 / 10, 30, 250000);
       state.camera = camera;
 
       var controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
-      controls.dampingFactor = 0.08;
-      controls.maxPolarAngle = Math.PI * 0.47;
-      controls.minDistance = 260;
-      controls.maxDistance = 46000;
-      controls.target.set(11200, 0, -11000);
-      controls.update();
+      controls.dampingFactor = 0.09;
+      controls.screenSpacePanning = false;
+      controls.minDistance = 50;
+      controls.maxDistance = 180000;
+      controls.minPolarAngle = 0.12;
+      controls.maxPolarAngle = Math.PI * 0.49;
+      controls.zoomSpeed = 1.1;
       state.controls = controls;
+      flyPreset('marunouchi');
 
-      // Tactical lighting
-      scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x1a2230, 0.95));
-      var dirLight = new THREE.DirectionalLight(0xfff4dd, 1.05);
-      dirLight.position.set(12000, 18000, 9000);
+      // Balanced lighting for baked ground normal map
+      scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x161d28, 1.05));
+      var dirLight = new THREE.DirectionalLight(0xfff6e5, 0.85);
+      dirLight.position.set(-14000, 22000, 12000);
       scene.add(dirLight);
 
-      // 1. Baked ground plane with albedo + Sobel normal map
+      // Subtle dark base apron & tactical grid (matches res/地图预览)
+      var apron = new THREE.Mesh(
+        new THREE.PlaneGeometry(90000, 90000),
+        new THREE.MeshBasicMaterial({ color: 0x0d1219 })
+      );
+      apron.rotation.x = -Math.PI / 2;
+      apron.position.y = -1.2;
+      scene.add(apron);
+
+      // 1. Baked 3072x3072 ground plane with albedo + smoothed Sobel normal map
       var texLoader = new THREE.TextureLoader();
       var albedoTex = texLoader.load(baseUrl + manifest.files.groundAlbedo);
       albedoTex.colorSpace = THREE.SRGBColorSpace;
       albedoTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
       var normalTex = texLoader.load(baseUrl + manifest.files.groundNormal);
+      normalTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
       var groundGeo = new THREE.PlaneGeometry(manifest.world.widthM, manifest.world.heightM);
       groundGeo.rotateX(-Math.PI / 2);
       var groundMat = new THREE.MeshStandardMaterial({
         map: albedoTex,
         normalMap: normalTex,
-        normalScale: new THREE.Vector2(1.8, 1.8),
-        roughness: 0.92,
-        metalness: 0.05
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughness: 0.96,
+        metalness: 0.02
       });
       var groundMesh = new THREE.Mesh(groundGeo, groundMat);
       groundMesh.position.set(
         (manifest.world.minX + manifest.world.maxX) / 2,
-        -0.5,
+        -0.4,
         (manifest.world.minZ + manifest.world.maxZ) / 2
       );
       scene.add(groundMesh);
 
-      // 2. Background skyline mesh (tall landmarks outside purchasable parcels)
+      // 2. Background skyline mesh (DoubleSide + baked vertex shading, matches res/地图预览 crisp greybox)
       var skyGeo = new THREE.BufferGeometry();
       skyGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(skyPosBuf), 3));
       skyGeo.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(skyColBuf), 3, true));
-      var skyMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0x8e9aab });
-      scene.add(new THREE.Mesh(skyGeo, skyMat));
+      var skyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      var skyMesh = new THREE.Mesh(skyGeo, skyMat);
+      skyMesh.frustumCulled = false;
+      scene.add(skyMesh);
 
-      // 3. 60 individually colored 3D parcel building groups
+      // 3. 60 individually colored 3D parcel building groups (DoubleSide prevents any missing faces!)
       var parPosAll = new Float32Array(parPosBuf);
       var parColAll = new Uint8Array(parColBuf);
       var parcelMeshes = {};
@@ -314,8 +340,13 @@
           geo.setAttribute('position', new THREE.BufferAttribute(subPos, 3));
           geo.setAttribute('color', new THREE.BufferAttribute(subCol, 3, true));
           geo.computeBoundingSphere();
-          var mat = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xe2a93b });
+          var mat = new THREE.MeshBasicMaterial({
+            vertexColors: true,
+            color: 0xe6ad3e,
+            side: THREE.DoubleSide
+          });
           var mesh = new THREE.Mesh(geo, mat);
+          mesh.frustumCulled = false;
           mesh.userData = { parcelId: p.id };
           scene.add(mesh);
           parcelMeshes[p.id] = mesh;
