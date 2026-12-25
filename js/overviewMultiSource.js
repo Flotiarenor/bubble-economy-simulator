@@ -169,21 +169,22 @@
       if (isAssetListed(assets[c], state)) listedCount += 1;
     }
 
+    var isReal = scenario.id === 'real-japan72-v1';
     out.push({
       key: 'index',
       kind: 'stockIndex',
       group: 'stocks',
-      code: 'INDEX',
-      ticker: 'INDEX',
-      name: '股票综合指数',
-      subtitle: listedCount + ' 只已上市标的按固定权重派生的综合指数',
+      code: isReal ? 'N225' : 'INDEX',
+      ticker: isReal ? 'N225' : 'INDEX',
+      name: isReal ? '日经225' : '股票综合指数',
+      subtitle: isReal ? '东京证券交易所核心蓝筹股指' : (listedCount + ' 只已上市标的按固定权重派生的综合指数'),
       sector: '市场综合',
       category: '股票指数',
       sectorTone: 'index',
       avatar: 'stockIndex',
       unit: '点',
       engineMulti: true,
-      simulated: scenario.id !== 'real-japan72-v1'
+      simulated: !isReal
     });
 
     for (var i = 0; i < assets.length; i++) {
@@ -443,6 +444,58 @@
   function buildIndexDailyBars(state, view) {
     var pack = historyPack();
     if (!pack || state.scenarioId !== 'real-japan72-v1') return null;
+
+    // Prefer real historical NIKKEI225 daily series when present in historyPack.
+    if (Array.isArray(pack.nikkei225) && pack.nikkei225.length) {
+      var maxYmN = maxSettledYmFor(state);
+      var currentYmN = monthLabelFor(state.scenario, Math.min(state.turnIndex, state.scenario.turns - 1));
+      var nBars = [];
+      var prevN = null;
+      var firstCurrentMonthRow = null;
+      for (var k = 0; k < pack.nikkei225.length; k++) {
+        var rowN = pack.nikkei225[k];
+        var dN = rowN[0];
+        var ymN = dN.slice(0, 7);
+        var closeN = rowN[1];
+        if (ymN <= maxYmN) {
+          var openN = prevN != null ? prevN : closeN;
+          nBars.push({
+            time: dN,
+            open: openN,
+            high: Math.max(openN, closeN),
+            low: Math.min(openN, closeN),
+            close: closeN,
+            volume: 0,
+            turnover: 0,
+            settled: true,
+            engineMulti: true
+          });
+          prevN = closeN;
+        } else if (!state.ended && ymN === currentYmN && !firstCurrentMonthRow) {
+          firstCurrentMonthRow = rowN;
+          break;
+        } else if (ymN > currentYmN) {
+          break;
+        }
+      }
+      if (!state.ended && firstCurrentMonthRow) {
+        var liveOpen = prevN != null ? prevN : firstCurrentMonthRow[1];
+        var liveClose = firstCurrentMonthRow[1];
+        nBars.push({
+          time: monthTimeFor(state.scenario, state.turnIndex),
+          open: liveOpen,
+          high: Math.max(liveOpen, liveClose),
+          low: Math.min(liveOpen, liveClose),
+          close: liveClose,
+          volume: 0,
+          turnover: 0,
+          settled: false,
+          engineMulti: true
+        });
+      }
+      if (nBars.length) return nBars;
+    }
+
     var dates = pack.dates;
     var maxYm = maxSettledYmFor(state);
     var assets = state.scenario.assets || [];
@@ -603,6 +656,19 @@
       if (daily && daily.length) {
         var outBars = period === '1w' ? aggregateBars(daily, mondayOf) : daily;
         return { bars: outBars, view: view, isMacro: false, hasVolume: true };
+      }
+    }
+
+    // Monthly (1M): for real Nikkei 225, aggregate directly from the truncated real daily series
+    if (key === 'index' && state.scenarioId === 'real-japan72-v1') {
+      var nDaily = buildIndexDailyBars(state, view);
+      if (nDaily && nDaily.length) {
+        return {
+          bars: aggregateBars(nDaily, function (d) { return d.slice(0, 7) + '-01'; }),
+          view: view,
+          isMacro: false,
+          hasVolume: false
+        };
       }
     }
 
@@ -966,7 +1032,26 @@
         id: 'market',
         label: '市场快照',
         metrics: [
-          { key: 'stockIdx', label: '股票综合指数', raw: view.stockIndexPoints, valueText: groupDigits(view.stockIndexPoints), tone: view.stockIndexPoints >= 10000 ? 'up' : 'down', barPct: null },
+          {
+            key: 'stockIdx',
+            label: state.scenarioId === 'real-japan72-v1' ? '日经225' : '股票综合指数',
+            raw: (function () {
+              if (state.scenarioId === 'real-japan72-v1') {
+                var st = SRC.getStats(state, 'index', '1d');
+                if (st && st.available) return st.current;
+              }
+              return view.stockIndexPoints;
+            })(),
+            valueText: (function () {
+              if (state.scenarioId === 'real-japan72-v1') {
+                var st = SRC.getStats(state, 'index', '1d');
+                if (st && st.available) return groupDigits(st.current);
+              }
+              return groupDigits(view.stockIndexPoints);
+            })(),
+            tone: view.stockIndexPoints >= 10000 ? 'up' : 'down',
+            barPct: null
+          },
           { key: 'landIdx', label: '地价综合指数', raw: currentLandIndex(state), valueText: groupDigits(currentLandIndex(state)), tone: currentLandIndex(state) >= 10000 ? 'up' : 'down', barPct: null },
           { key: 'contracts', label: '在途合同', raw: view.contracts.filter(function (c) { return c.status !== 'closed'; }).length, valueText: view.contracts.filter(function (c) { return c.status !== 'closed'; }).length + ' 笔', tone: 'neutral', barPct: null },
           { key: 'forced', label: '累计强平', raw: view.forcedSaleCount, valueText: view.forcedSaleCount + ' 次', tone: view.forcedSaleCount > 0 ? 'down' : 'neutral', barPct: null }

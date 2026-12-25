@@ -325,10 +325,30 @@ const perAsset = {};
   }
 }
 
+// Also bundle real historical NIKKEI225 daily closes (1984-01..1990-12) from curated macro observations.
+const nikkei225 = [];
+{
+  const { lines } = parseCsvLines('macro/observations.csv');
+  const rawNikkei = [];
+  for (const line of lines) {
+    const [date, seriesId, rawVal] = line.split(',');
+    if (seriesId !== 'NIKKEI225') continue;
+    if (date < '1984-01-01' || date > '1990-12-31') continue;
+    const val = round2(Number(rawVal));
+    if (!Number.isFinite(val) || val <= 0) continue;
+    rawNikkei.push([date, val]);
+  }
+  rawNikkei.sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [date, val] of rawNikkei) {
+    nikkei225.push([date, val]);
+  }
+}
+
 const equityPayload = {
-  version: 'equity-history-v1',
+  version: 'equity-history-v2',
   dates,
   equities: perAsset,
+  nikkei225,
 };
 
 const equityJs = [
