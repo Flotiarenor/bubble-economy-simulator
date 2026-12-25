@@ -12,9 +12,10 @@ import { run } from './helpers';
 describe('Real Japan 72-turn scenario — 24 curated equities, 7211 mid-game IPO, BOJ rate linkage', () => {
   it('validates 24 real equities, real BOJ-linked policy rates, and blocks pre-IPO trading of 7211', () => {
     expect(REAL_JAPAN72_SCENARIO.assets).toHaveLength(24);
-    expect(REAL_JAPAN72_SCENARIO.landParcels).toHaveLength(60);
+    expect(REAL_JAPAN72_SCENARIO.landParcels).toHaveLength(96);
     expect(REAL_JAPAN72_SCENARIO.landParcels[0]!.initialValueYen).toBe(500_000_000); // 银座四丁目地王 5亿日元
     expect(REAL_JAPAN72_SCENARIO.landParcels[59]!.initialValueYen).toBe(2_000_000); // 大和站 200万日元
+    expect(REAL_JAPAN72_SCENARIO.landParcels[74]!.initialValueYen).toBe(1_800_000); // 濑谷·三境 180万日元
     expect(REAL_JAPAN72_SCENARIO.policyByTurn[0]!.policyRateAnnualBp).toBe(650); // 1985-01 BOJ 5.0% + 1.5%
     expect(REAL_JAPAN72_SCENARIO.policyByTurn[25]!.policyRateAnnualBp).toBe(400); // 1987-02 BOJ 2.5% + 1.5%
     expect(REAL_JAPAN72_SCENARIO.policyByTurn[52]!.policyRateAnnualBp).toBe(475); // 1989-05 BOJ 3.25% + 1.5%

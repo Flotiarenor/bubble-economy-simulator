@@ -98,6 +98,52 @@ export const REAL_JAPAN60_LAND_SEEDS: readonly RealLandSeed[] = [
   { id: 'L-058', name: '新横滨新干线商办', district: '川崎·横滨', kind: '写字楼', lon: 139.6176, lat: 35.5076, radiusM: 270, initialManYen: 5600, betaBp: 10200 },
   { id: 'L-059', name: '青叶台·田园都市宅地', district: '川崎·横滨', kind: '郊区开发', lon: 139.5174, lat: 35.5432, radiusM: 300, initialManYen: 320, betaBp: 9200 },
   { id: 'L-060', name: '大和站周边郊区用地', district: '川崎·横滨', kind: '郊区开发', lon: 139.4618, lat: 35.4698, radiusM: 320, initialManYen: 200, betaBp: 8900 },
+
+  // 7. 西南·多摩丘陵与田园都市带 (1980s Suburban New-Town Boom: 150万–2,400万)
+  { id: 'L-061', name: '町田站前商业圈', district: '多摩·町田', kind: '综合商业', lon: 139.4535, lat: 35.5425, radiusM: 280, initialManYen: 2400, betaBp: 9900 },
+  { id: 'L-062', name: '新百合丘新城宅地', district: '多摩·町田', kind: '郊区开发', lon: 139.5076, lat: 35.6038, radiusM: 300, initialManYen: 1650, betaBp: 9600 },
+  { id: 'L-063', name: '多摩广场田园住宅', district: '多摩·町田', kind: '住宅', lon: 139.5582, lat: 35.5774, radiusM: 290, initialManYen: 1850, betaBp: 9700 },
+  { id: 'L-064', name: '港北新城开发核心', district: '多摩·町田', kind: '郊区开发', lon: 139.5786, lat: 35.5532, radiusM: 320, initialManYen: 1200, betaBp: 9800 },
+  { id: 'L-065', name: '长津田·东名高速物流', district: '多摩·町田', kind: '仓储物流', lon: 139.4952, lat: 35.5318, radiusM: 320, initialManYen: 420, betaBp: 9200 },
+  { id: 'L-066', name: '中央林间通勤睡城', district: '多摩·町田', kind: '住宅', lon: 139.4498, lat: 35.5078, radiusM: 300, initialManYen: 340, betaBp: 9100 },
+  { id: 'L-067', name: '狛江·稻城沿河宅地', district: '多摩·町田', kind: '郊区开发', lon: 139.5416, lat: 35.6358, radiusM: 300, initialManYen: 520, betaBp: 9200 },
+  { id: 'L-068', name: '鹤川·玉川学园郊区', district: '多摩·町田', kind: '郊区开发', lon: 139.4812, lat: 35.5812, radiusM: 320, initialManYen: 260, betaBp: 9000 },
+
+  // 8. 中南·横滨内陆与相铁/京急沿线 (Inland Yokohama & Commuter Belt: 180万–2,600万)
+  { id: 'L-069', name: '二俣川·旭区团地', district: '横滨内陆', kind: '住宅', lon: 139.5326, lat: 35.4638, radiusM: 300, initialManYen: 480, betaBp: 9200 },
+  { id: 'L-070', name: '上大冈·弘明寺商街', district: '横滨内陆', kind: '综合商业', lon: 139.5964, lat: 35.4278, radiusM: 280, initialManYen: 2200, betaBp: 9700 },
+  { id: 'L-071', name: '户冢·东户冢再开发', district: '横滨内陆', kind: '综合开发', lon: 139.5568, lat: 35.4326, radiusM: 300, initialManYen: 1350, betaBp: 9500 },
+  { id: 'L-072', name: '保土谷·星川厂住带', district: '横滨内陆', kind: '工业', lon: 139.5936, lat: 35.4636, radiusM: 290, initialManYen: 920, betaBp: 9400 },
+  { id: 'L-073', name: '鸭居·中山工业园区', district: '横滨内陆', kind: '工业', lon: 139.5512, lat: 35.5128, radiusM: 320, initialManYen: 560, betaBp: 9300 },
+  { id: 'L-074', name: '纲岛·日吉学区住宅', district: '横滨内陆', kind: '住宅', lon: 139.6416, lat: 35.5462, radiusM: 270, initialManYen: 2600, betaBp: 9800 },
+  { id: 'L-075', name: '濑谷·三境西郊宅地', district: '横滨内陆', kind: '郊区开发', lon: 139.4864, lat: 35.4662, radiusM: 320, initialManYen: 180, betaBp: 8900 },
+  { id: 'L-076', name: '泉区·绿园都市开发', district: '横滨内陆', kind: '郊区开发', lon: 139.5218, lat: 35.4308, radiusM: 320, initialManYen: 240, betaBp: 9000 },
+
+  // 9. 西北·练马/西东京/多摩东缘 (NW Tokyo Suburbs & Danchi: 220万–2,500万)
+  { id: 'L-077', name: '练马·光丘大型团地', district: '城西住宅带', kind: '住宅', lon: 139.6288, lat: 35.7262, radiusM: 300, initialManYen: 1900, betaBp: 9600 },
+  { id: 'L-078', name: '石神井公园住宅带', district: '城西住宅带', kind: '住宅', lon: 139.6072, lat: 35.7224, radiusM: 280, initialManYen: 1600, betaBp: 9500 },
+  { id: 'L-079', name: '大泉学园·保谷宅地', district: '城西住宅带', kind: '郊区开发', lon: 139.5754, lat: 35.7248, radiusM: 300, initialManYen: 680, betaBp: 9300 },
+  { id: 'L-080', name: '田无·西东京团地', district: '城西住宅带', kind: '郊区开发', lon: 139.5388, lat: 35.7236, radiusM: 300, initialManYen: 540, betaBp: 9200 },
+  { id: 'L-081', name: '武藏境·小金井文教', district: '城西住宅带', kind: '住宅', lon: 139.5222, lat: 35.7024, radiusM: 290, initialManYen: 1150, betaBp: 9400 },
+  { id: 'L-082', name: '府中·调布东郊宅地', district: '城西住宅带', kind: '郊区开发', lon: 139.4868, lat: 35.6728, radiusM: 310, initialManYen: 460, betaBp: 9100 },
+  { id: 'L-083', name: '国分寺·小平南郊', district: '城西住宅带', kind: '郊区开发', lon: 139.4796, lat: 35.7042, radiusM: 310, initialManYen: 380, betaBp: 9100 },
+  { id: 'L-084', name: '稻城·府中南多摩川', district: '城西住宅带', kind: '郊区开发', lon: 139.4986, lat: 35.6412, radiusM: 310, initialManYen: 220, betaBp: 9000 },
+
+  // 10. 川崎人工岛与内陆转型带 (Keihin Islands & JNR Yard Redevelopment)
+  { id: 'L-085', name: '东扇岛临海物流基地', district: '川崎·横滨', kind: '仓储物流', lon: 139.7524, lat: 35.5024, radiusM: 350, initialManYen: 1450, betaBp: 9600 },
+  { id: 'L-086', name: '浮岛·千鸟町石化港', district: '川崎·横滨', kind: '工业', lon: 139.7752, lat: 35.5186, radiusM: 340, initialManYen: 1280, betaBp: 9400 },
+  { id: 'L-087', name: '新川崎国铁货场转型', district: '川崎·横滨', kind: '综合开发', lon: 139.6718, lat: 35.5514, radiusM: 290, initialManYen: 2100, betaBp: 9900 },
+  { id: 'L-088', name: '宫崎台·梶谷公寓带', district: '川崎·横滨', kind: '住宅', lon: 139.5912, lat: 35.5882, radiusM: 280, initialManYen: 840, betaBp: 9400 },
+  { id: 'L-089', name: '元住吉·新城商住街', district: '川崎·横滨', kind: '商铺', lon: 139.6484, lat: 35.5652, radiusM: 260, initialManYen: 1750, betaBp: 9600 },
+  { id: 'L-090', name: '川崎大师·殿町厂房', district: '川崎·横滨', kind: '工业', lon: 139.7318, lat: 35.5364, radiusM: 290, initialManYen: 680, betaBp: 9300 },
+
+  // 11. 城北/城东外缘与山手补齐 (Outer North/East & Yamanote Nodes)
+  { id: 'L-091', name: '高田马场·早稻田街', district: '城北·城东', kind: '综合商业', lon: 139.7042, lat: 35.7126, radiusM: 250, initialManYen: 6400, betaBp: 10200 },
+  { id: 'L-092', name: '板桥·大山商住街', district: '城北·城东', kind: '商铺', lon: 139.7016, lat: 35.7286, radiusM: 260, initialManYen: 2800, betaBp: 9700 },
+  { id: 'L-093', name: '巢鸭·驹込传统商街', district: '城北·城东', kind: '商铺', lon: 139.7402, lat: 35.7278, radiusM: 250, initialManYen: 3400, betaBp: 9800 },
+  { id: 'L-094', name: '日暮里·西日暮里', district: '城北·城东', kind: '综合商办', lon: 139.7706, lat: 35.7276, radiusM: 250, initialManYen: 3900, betaBp: 9900 },
+  { id: 'L-095', name: '龟户·大岛下町商工', district: '城北·城东', kind: '工业', lon: 139.8142, lat: 35.6914, radiusM: 260, initialManYen: 2300, betaBp: 9600 },
+  { id: 'L-096', name: '东阳町·木场运河仓储', district: '东京湾岸', kind: '仓储物流', lon: 139.8124, lat: 35.6694, radiusM: 280, initialManYen: 2700, betaBp: 10100 },
 ];
 
 function baseLandGrowthBp(round: number): number {

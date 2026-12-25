@@ -641,7 +641,7 @@ export function buildRealJapan72Scenario(): MultiStockScenario {
   return {
     id: 'real-japan72-v1',
     rulesVersion: 'stage-f-real-v1',
-    title: '日本泡沫实景 72 回合 · 24 只真实东证股票 / 60 块大东京地产 / 真实央行贴现率联动',
+    title: '日本泡沫实景 72 回合 · 24 只真实东证股票 / 96 块大东京地产 / 真实央行贴现率联动',
     turns: REAL_JAPAN72_TURNS,
     calendar: { startYear: 1985, startMonth: 1 },
     acts: legacyActs(),

@@ -125,10 +125,10 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
       { id: 'fx', label: '外汇' },
       { id: 'credit', label: '信贷' },
     ]);
-    // At turn 0: 1 stockIndex + 23 listed real stocks (7211 hidden pre-IPO) + 1 landIndex + 60 land
+    // At turn 0: 1 stockIndex + 23 listed real stocks (7211 hidden pre-IPO) + 1 landIndex + 96 land
     //            + 1 live policy rate + 6 daily futures (HG/NG pre-launch hidden) + 5 daily FX
-    //            + 4 monthly commodity series + 4 monthly macro rate series = 105
-    expect(SRC.getAssets(state)).toHaveLength(105);
+    //            + 4 monthly commodity series + 4 monthly macro rate series = 141
+    expect(SRC.getAssets(state)).toHaveLength(141);
     expect(SRC.getAsset(state, '7211')).toBeNull();
     expect(SRC.getAsset(state, 'FUT-NG')).toBeNull();
     expect(SRC.getAsset(state, '8058')).toMatchObject({ name: '三菱商事', sector: '综合商社' });

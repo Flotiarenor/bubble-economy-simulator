@@ -500,13 +500,19 @@
       state.controls = controls;
       flyPreset('marunouchi');
 
-      // Dark land base apron beneath all vector layers (depthWrite=false eliminates all ground Z-fighting)
+      // Dark land base apron sized exactly to the clipped sandbox world extent
+      var apronW = (meta.world && meta.world.widthM) ? meta.world.widthM : 34000;
+      var apronH = (meta.world && meta.world.heightM) ? meta.world.heightM : 35000;
       var apron = new THREE.Mesh(
-        new THREE.PlaneGeometry(90000, 90000),
+        new THREE.PlaneGeometry(apronW, apronH),
         new THREE.MeshBasicMaterial({ color: 0x0f151e, depthWrite: false })
       );
       apron.rotation.x = -Math.PI / 2;
-      apron.position.y = -0.35;
+      apron.position.set(
+        meta.world && meta.world.minX != null ? (meta.world.minX + meta.world.maxX) * 0.5 : 0,
+        -0.35,
+        meta.world && meta.world.minZ != null ? (meta.world.minZ + meta.world.maxZ) * 0.5 : 0
+      );
       apron.renderOrder = -100;
       scene.add(apron);
 

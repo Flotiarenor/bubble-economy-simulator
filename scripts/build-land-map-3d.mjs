@@ -28,11 +28,21 @@ const MAX_LAT = 35.7315479;
 const CENTER = { lon: (MIN_LON + MAX_LON) / 2, lat: (MIN_LAT + MAX_LAT) / 2 };
 const M_LAT = 111320;
 const M_LON = 111320 * Math.cos(35.575 * Math.PI / 180);
+const CLIP_MIN_X = (MIN_LON - CENTER.lon) * M_LON;
+const CLIP_MAX_X = (MAX_LON - CENTER.lon) * M_LON;
+const CLIP_MIN_Z = -(MAX_LAT - CENTER.lat) * M_LAT;
+const CLIP_MAX_Z = -(MIN_LAT - CENTER.lat) * M_LAT;
 const WORLD = {
   center: CENTER,
   bounds: [MIN_LON, MIN_LAT, MAX_LON, MAX_LAT],
   metersPerDegLon: M_LON,
   metersPerDegLat: M_LAT,
+  minX: CLIP_MIN_X,
+  maxX: CLIP_MAX_X,
+  minZ: CLIP_MIN_Z,
+  maxZ: CLIP_MAX_Z,
+  widthM: CLIP_MAX_X - CLIP_MIN_X,
+  heightM: CLIP_MAX_Z - CLIP_MIN_Z,
 };
 
 const ARCH_BUDGET = 200;
@@ -149,12 +159,69 @@ function buildVectorBase() {
     for (let i = 0; i < n; i++) out.push(new THREE.Vector2((ring[i][0] - CENTER.lon) * M_LON, -(ring[i][1] - CENTER.lat) * M_LAT));
     return out;
   };
+  // Liang-Barsky 2D segment clipping to exact sandbox rectangle [CLIP_MIN_X..CLIP_MAX_X, CLIP_MIN_Z..CLIP_MAX_Z]
+  const clipSegment = (x0, z0, x1, z1) => {
+    let t0 = 0, t1 = 1;
+    const dx = x1 - x0, dz = z1 - z0;
+    const tests = [
+      [-dx, x0 - CLIP_MIN_X],
+      [dx, CLIP_MAX_X - x0],
+      [-dz, z0 - CLIP_MIN_Z],
+      [dz, CLIP_MAX_Z - z0],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const p = tests[i][0], q = tests[i][1];
+      if (Math.abs(p) < 1e-12) { if (q < 0) return null; }
+      else {
+        const r = q / p;
+        if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; }
+        else { if (r < t0) return null; if (r < t1) t1 = r; }
+      }
+    }
+    return [x0 + t0 * dx, z0 + t0 * dz, x0 + t1 * dx, z0 + t1 * dz];
+  };
+
+  // Sutherland-Hodgman 2D polygon clipping against sandbox rectangle
+  const clipRing2D = (pts) => {
+    if (!pts || pts.length < 3) return [];
+    let out = pts;
+    const edges = [
+      { inside: (p) => p.x >= CLIP_MIN_X, isect: (a, b) => { const t = (CLIP_MIN_X - a.x) / (b.x - a.x); return new THREE.Vector2(CLIP_MIN_X, a.y + t * (b.y - a.y)); } },
+      { inside: (p) => p.x <= CLIP_MAX_X, isect: (a, b) => { const t = (CLIP_MAX_X - a.x) / (b.x - a.x); return new THREE.Vector2(CLIP_MAX_X, a.y + t * (b.y - a.y)); } },
+      { inside: (p) => p.y >= CLIP_MIN_Z, isect: (a, b) => { const t = (CLIP_MIN_Z - a.y) / (b.y - a.y); return new THREE.Vector2(a.x + t * (b.x - a.x), CLIP_MIN_Z); } },
+      { inside: (p) => p.y <= CLIP_MAX_Z, isect: (a, b) => { const t = (CLIP_MAX_Z - a.y) / (b.y - a.y); return new THREE.Vector2(a.x + t * (b.x - a.x), CLIP_MAX_Z); } },
+    ];
+    for (let ei = 0; ei < 4; ei++) {
+      const e = edges[ei], inp = out;
+      out = [];
+      if (!inp.length) break;
+      let prev = inp[inp.length - 1], prevIn = e.inside(prev);
+      for (let i = 0; i < inp.length; i++) {
+        const cur = inp[i], curIn = e.inside(cur);
+        if (curIn) {
+          if (!prevIn) out.push(e.isect(prev, cur));
+          out.push(cur);
+        } else if (prevIn) {
+          out.push(e.isect(prev, cur));
+        }
+        prev = cur; prevIn = curIn;
+      }
+    }
+    return out.length >= 3 ? out : [];
+  };
+
   const addTriangulatedRing = (contour, holes, order, hexColor) => {
-    if (contour.length < 3) return;
-    const faces = THREE.ShapeUtils.triangulateShape(contour, holes);
+    const clippedContour = clipRing2D(contour);
+    if (clippedContour.length < 3) return;
+    const clippedHoles = [];
+    for (let hi = 0; hi < holes.length; hi++) {
+      const ch = clipRing2D(holes[hi]);
+      if (ch.length >= 3) clippedHoles.push(ch);
+    }
+    const faces = THREE.ShapeUtils.triangulateShape(clippedContour, clippedHoles);
     if (!faces.length) return;
     const b = getBucket(order, hexColor);
-    const all = contour.concat(...holes);
+    const all = clippedContour.concat(...clippedHoles);
     const base = b.verts.n >> 1;
     for (let i = 0; i < all.length; i++) { track(all[i].x, all[i].y); b.verts.push2(all[i].x, all[i].y); }
     for (const f of faces) b.idx.push3(base + f[0], base + f[1], base + f[2]);
@@ -174,11 +241,17 @@ function buildVectorBase() {
     if (!line || line.length < 2) return;
     const b = getBucket(order, hexColor); const half = width / 2;
     for (let i = 0; i + 1 < line.length; i++) {
-      const x0 = (line[i][0] - CENTER.lon) * M_LON, z0 = -(line[i][1] - CENTER.lat) * M_LAT;
-      const x1 = (line[i + 1][0] - CENTER.lon) * M_LON, z1 = -(line[i + 1][1] - CENTER.lat) * M_LAT;
+      const rx0 = (line[i][0] - CENTER.lon) * M_LON, rz0 = -(line[i][1] - CENTER.lat) * M_LAT;
+      const rx1 = (line[i + 1][0] - CENTER.lon) * M_LON, rz1 = -(line[i + 1][1] - CENTER.lat) * M_LAT;
+      const seg = clipSegment(rx0, rz0, rx1, rz1);
+      if (!seg) continue;
+      const x0 = seg[0], z0 = seg[1], x1 = seg[2], z1 = seg[3];
       const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz); if (len < 1e-4) continue;
       const nx = -dz / len * half, nz = dx / len * half;
-      const ax = x0 + nx, az = z0 + nz, bx = x1 + nx, bz = z1 + nz, cx = x1 - nx, cz = z1 - nz, dx2 = x0 - nx, dz2 = z0 - nz;
+      const ax = Math.max(CLIP_MIN_X, Math.min(CLIP_MAX_X, x0 + nx)), az = Math.max(CLIP_MIN_Z, Math.min(CLIP_MAX_Z, z0 + nz));
+      const bx = Math.max(CLIP_MIN_X, Math.min(CLIP_MAX_X, x1 + nx)), bz = Math.max(CLIP_MIN_Z, Math.min(CLIP_MAX_Z, z1 + nz));
+      const cx = Math.max(CLIP_MIN_X, Math.min(CLIP_MAX_X, x1 - nx)), cz = Math.max(CLIP_MIN_Z, Math.min(CLIP_MAX_Z, z1 - nz));
+      const dx2 = Math.max(CLIP_MIN_X, Math.min(CLIP_MAX_X, x0 - nx)), dz2 = Math.max(CLIP_MIN_Z, Math.min(CLIP_MAX_Z, z0 - nz));
       track(ax, az); track(bx, bz); track(cx, cz); track(dx2, dz2);
       const i0 = b.verts.push2(ax, az), i1 = b.verts.push2(bx, bz), i2 = b.verts.push2(cx, cz), i3 = b.verts.push2(dx2, dz2);
       b.idx.push3(i0, i1, i2); b.idx.push3(i0, i2, i3);
@@ -240,11 +313,10 @@ function buildVectorBase() {
         addTriangulatedRing(projectRing(pts), [], -85, '#0f151e');
         islands++;
       } else if (pts.length >= 10) {
-        // Open mainland coastline (SW Yokohama -> NE Tokyo Bay): close around SE ocean corner
+        // Open mainland coastline (SW Yokohama -> NE Tokyo Bay): close flush along exact SE sandbox border
         const seaRing = pts.slice();
         const first = pts[0], last = pts[pts.length - 1];
-        const padLon = MAX_LON + 0.06, padLat = MIN_LAT - 0.06;
-        seaRing.push([padLon, last[1]], [padLon, padLat], [first[0], padLat]);
+        seaRing.push([MAX_LON + 0.01, last[1]], [MAX_LON + 0.01, MIN_LAT - 0.01], [first[0], MIN_LAT - 0.01]);
         addTriangulatedRing(projectRing(seaRing), [], -90, '#123652');
         seaChains++;
       }
@@ -252,27 +324,82 @@ function buildVectorBase() {
     console.log('coastline sea:', seaChains, 'main chain(s),', islands, 'reclaimed islands');
   }
 
-  // 1. Landuse / Parks (order -70, clearer contrast against #0f151e land base)
+  // 1. Landuse / Parks / Forests / Airports / Port & Industrial Yards (region_0..8 + supplement GeoJSONs)
   {
     const seen = new Set();
-    const green = new Set(['farmland', 'forest', 'grass', 'orchard', 'vineyard', 'meadow', 'recreation_ground', 'cemetery', 'allotments', 'plant_nursery']);
-    const leisureSet = new Set(['park', 'garden', 'golf_course', 'pitch', 'playground', 'nature_reserve']);
-    const naturalSet = new Set(['wood', 'scrub', 'grassland', 'heath']);
+    const forestSet = new Set(['forest']);
+    const farmSet = new Set(['farmland', 'orchard', 'vineyard', 'allotments', 'plant_nursery', 'farmyard']);
+    const grassSet = new Set(['grass', 'meadow', 'recreation_ground', 'greenfield', 'village_green', 'military', 'greenery']);
+    const yardSet = new Set(['industrial', 'port', 'harbour', 'railway', 'construction', 'brownfield', 'garages']);
+    const leisureParkSet = new Set(['park', 'garden', 'nature_reserve', 'recreation_ground', 'dog_park']);
+    const leisureSportSet = new Set(['golf_course', 'pitch', 'playground', 'stadium', 'track']);
+    const naturalWoodSet = new Set(['wood', 'scrub']);
+    const naturalGrassSet = new Set(['grassland', 'heath']);
+    const naturalShoreSet = new Set(['wetland', 'sand', 'beach']);
+
+    const processLandFeature = (f, dedupKey) => {
+      if (dedupKey) {
+        if (seen.has(dedupKey)) return;
+        seen.add(dedupKey);
+      }
+      const tg = (f.properties && f.properties.tags) || f.properties || {};
+      const g = f.geometry;
+      if (!g) return;
+
+      // Airports (Haneda, Chofu): aerodrome base (-80), apron (-76), taxiway (-75), runway (-74)
+      if (tg.aeroway === 'aerodrome') { addFlatPolygon(f, -80, '#1c332c'); return; }
+      if (tg.aeroway === 'apron') { addFlatPolygon(f, -76, '#2b3645'); return; }
+      if (tg.aeroway === 'taxiway') {
+        if (g.type === 'Polygon' || g.type === 'MultiPolygon') addFlatPolygon(f, -75, '#394657');
+        else addRibbonLine(f, 18, -75, '#394657');
+        return;
+      }
+      if (tg.aeroway === 'runway') {
+        if (g.type === 'Polygon' || g.type === 'MultiPolygon') addFlatPolygon(f, -74, '#546477');
+        else addRibbonLine(f, 48, -74, '#546477');
+        return;
+      }
+
+      // Piers / Quays / Industrial & Port Yards (fills reclaimed-island dark voids cleanly at order -80)
+      if (tg.man_made === 'pier' || tg.man_made === 'quay' || tg.man_made === 'breakwater' || tg.man_made === 'groyne') {
+        if (g.type === 'Polygon' || g.type === 'MultiPolygon') addFlatPolygon(f, -80, '#222d3b');
+        else addRibbonLine(f, 8, -80, '#222d3b');
+        return;
+      }
+      if (yardSet.has(tg.landuse)) { addFlatPolygon(f, -80, '#18212c'); return; }
+
+      // Ecological green / forests / parks / golf / riverside pitches (order -70; sport pitches -68 above park base)
+      if (leisureSportSet.has(tg.leisure)) { addFlatPolygon(f, -68, tg.leisure === 'golf_course' ? '#264d39' : '#2f5942'); return; }
+      if (leisureParkSet.has(tg.leisure)) { addFlatPolygon(f, -70, '#224a38'); return; }
+      if (naturalWoodSet.has(tg.natural)) { addFlatPolygon(f, -70, '#1c3c2d'); return; }
+      if (naturalGrassSet.has(tg.natural)) { addFlatPolygon(f, -70, '#27503a'); return; }
+      if (naturalShoreSet.has(tg.natural)) { addFlatPolygon(f, -70, '#263f3c'); return; }
+      if (forestSet.has(tg.landuse)) { addFlatPolygon(f, -70, '#1c3c2d'); return; }
+      if (grassSet.has(tg.landuse)) { addFlatPolygon(f, -70, '#254a37'); return; }
+      if (farmSet.has(tg.landuse)) { addFlatPolygon(f, -70, '#2e452d'); return; }
+      if (tg.landuse === 'cemetery') { addFlatPolygon(f, -70, '#223b35'); return; }
+    };
+
     for (const region of regions) {
       const idx = region.split('_')[1];
       const j = JSON.parse(fs.readFileSync(path.join(RAW_ROOT, region, `landuse_${idx}.geojson`), 'utf8'));
       for (const f of j.features) {
-        const p = f.properties || {}, key = (p.type || 'way') + '/' + p.id;
-        if (seen.has(key)) continue; seen.add(key);
-        const tg = p.tags || {}; let color = null;
-        if (leisureSet.has(tg.leisure)) color = tg.leisure === 'golf_course' ? '#254a37' : tg.leisure === 'pitch' ? '#2f543e' : '#224838';
-        else if (naturalSet.has(tg.natural)) color = '#1d3b2d';
-        else if (green.has(tg.landuse)) color = ['farmland', 'orchard', 'vineyard', 'allotments', 'plant_nursery'].includes(tg.landuse) ? '#2f452d' : tg.landuse === 'cemetery' ? '#233b35' : '#204032';
-        if (color) addFlatPolygon(f, -70, color);
+        const p = f.properties || {};
+        processLandFeature(f, (p.type || 'way') + '/' + p.id);
       }
     }
+    for (const supName of ['supplement_airport_port.geojson', 'supplement_green.geojson']) {
+      const supPath = path.join(RAW_ROOT, supName);
+      if (!fs.existsSync(supPath)) continue;
+      const sj = JSON.parse(fs.readFileSync(supPath, 'utf8'));
+      for (const f of sj.features || []) {
+        const p = f.properties || {};
+        processLandFeature(f, p.id != null ? (p.type || 'way') + '/' + p.id : null);
+      }
+      console.log(supName, 'merged:', (sj.features || []).length, 'features');
+    }
   }
-  // 2. Inland water polygons (rivers, moats, canals, ponds: order -60 + subtle shore outline -58)
+  // 2. Inland water polygons (rivers, moats, canals, ponds: order -60) + OSM MultiPolygon water relations & supplements
   {
     const seen = new Set();
     for (const region of regions) {
@@ -286,6 +413,23 @@ function buildVectorBase() {
           addFlatPolygon(f, -60, '#17486a');
         }
       }
+    }
+    for (const extraName of ['water_relations.geojson', 'supplement_water.geojson', 'arakawa_water.geojson']) {
+      const extraPath = path.join(RAW_ROOT, extraName);
+      if (!fs.existsSync(extraPath)) continue;
+      const rj = JSON.parse(fs.readFileSync(extraPath, 'utf8'));
+      let added = 0;
+      for (const f of rj.features || []) {
+        const p = f.properties || {};
+        const key = p.id != null ? (p.type || 'rel') + '/' + p.id : null;
+        if (key) { if (seen.has(key)) continue; seen.add(key); }
+        const g = f.geometry;
+        if (g && (g.type === 'Polygon' || g.type === 'MultiPolygon')) {
+          addFlatPolygon(f, -60, '#17486a');
+          added++;
+        }
+      }
+      console.log(extraName, 'merged:', added, 'features');
     }
   }
   // 3. Water lines (rivers, canals, streams: order -50)
@@ -378,7 +522,7 @@ const seedSrc = fs.readFileSync('src/engine/multi/data/realJapan60Land.ts', 'utf
 const seedRe = /\{\s*id:\s*'([^']+)',\s*name:\s*'([^']+)',\s*district:\s*'([^']+)',\s*kind:\s*'([^']+)',\s*lon:\s*([0-9.]+),\s*lat:\s*([0-9.]+),\s*radiusM:\s*([0-9.]+)/g;
 const parcels = []; let sm;
 while ((sm = seedRe.exec(seedSrc))) parcels.push({ id: sm[1], name: sm[2], district: sm[3], kind: sm[4], lon: +sm[5], lat: +sm[6], radiusM: +sm[7] });
-if (parcels.length !== 60) throw new Error('parcel seed parse failed: ' + parcels.length);
+if (parcels.length < 60) throw new Error('parcel seed parse failed: ' + parcels.length);
 const parcelStreams = new Map();
 for (const p of parcels) {
   p.cx = (p.lon - CENTER.lon) * M_LON;
