@@ -1,9 +1,15 @@
 asset_id,ticker,name,name_en,currency,source_file,date_min,date_max,trading_days,id_basis
+1801,1801,大成建设,Taisei Corp.,JPY,1801历史数据.csv,1984-01-04,1991-12-30,1954,verified_numeric_code_filename
+1802,1802,大林组,Obayashi Corp.,JPY,1802历史数据.csv,1984-01-04,1991-12-30,1958,verified_numeric_code_filename
+1812,1812,鹿岛建设,Kajima Corp.,JPY,1812历史数据.csv,1984-01-04,1991-12-30,1964,verified_numeric_code_filename
 5401,5401,新日本制铁,Nippon Steel,JPY,5401历史数据.csv,1984-01-04,1991-12-30,1965,verified_numeric_code_filename
+6501,6501,日立制作所,Hitachi,JPY,6501历史数据.csv,1984-01-04,1991-12-30,1965,verified_numeric_code_filename
 6503,6503,三菱电机,Mitsubishi Electric,JPY,三菱电机.csv,1984-01-04,1991-12-30,1962,inferred_from_company_name
+6701,6701,日本电气,NEC Corp.,JPY,6701历史数据.csv,1984-01-04,1991-12-30,1957,verified_numeric_code_filename
 6752,6752,松下电器,Panasonic,JPY,6752历史数据.csv,1984-01-04,1991-12-30,1969,verified_numeric_code_filename
 6758,6758,索尼,Sony,JPY,6758历史数据.csv,1984-01-04,1991-12-30,1973,verified_numeric_code_filename
 7011,7011,三菱重工,Mitsubishi Heavy Industries,JPY,三菱重工.csv,1984-01-04,1991-12-30,1970,inferred_from_company_name
+7201,7201,日产汽车,Nissan Motor,JPY,7201历史数据.csv,1984-01-04,1991-12-30,1962,verified_numeric_code_filename
 7203,7203,丰田汽车,Toyota Motor,JPY,7203历史数据.csv,1984-01-04,1991-12-30,1953,verified_numeric_code_filename
 7211,7211,三菱汽车,Mitsubishi Motors,JPY,三菱汽车.csv,1988-12-05,1991-12-30,746,inferred_from_company_name
 7267,7267,本田技研,Honda Motor,JPY,7267历史数据.csv,1984-01-04,1991-12-30,1958,verified_numeric_code_filename
@@ -11,5 +17,9 @@ asset_id,ticker,name,name_en,currency,source_file,date_min,date_max,trading_days
 8001,8001,伊藤忠商事,Itochu,JPY,8001历史数据.csv,1984-01-04,1991-12-30,1970,verified_numeric_code_filename
 8031,8031,三井物产,Mitsui & Co.,JPY,8031历史数据.csv,1984-01-04,1991-12-30,1966,verified_numeric_code_filename
 8058,8058,三菱商事,Mitsubishi Corp.,JPY,8058历史数据.csv,1984-01-04,1991-12-24,1959,verified_numeric_code_filename
+8604,8604,野村控股,Nomura Holdings,JPY,8604历史数据.csv,1984-01-04,1991-12-30,1973,verified_numeric_code_filename
 8802,8802,三菱地所,Mitsubishi Estate,JPY,8802历史数据.csv,1984-01-04,1991-12-30,1973,verified_numeric_code_filename
 8830,8830,住友不动产,Sumitomo Realty,JPY,8830历史数据.csv,1984-01-04,1991-12-30,1966,verified_numeric_code_filename
+9501,9501,东京电力,Tokyo Electric Power,JPY,9501历史数据.csv,1984-01-04,1991-12-30,1974,verified_numeric_code_filename
+9502,9502,中部电力,Chubu Electric Power,JPY,9502历史数据.csv,1984-01-04,1991-12-30,1956,verified_numeric_code_filename
+9503,9503,关西电力,Kansai Electric Power,JPY,9503历史数据.csv,1984-01-04,1991-12-30,1969,verified_numeric_code_filename

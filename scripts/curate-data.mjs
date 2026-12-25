@@ -2,7 +2,7 @@
 // Raw data stays untouched and ignored by Git; normalized outputs under
 // data/curated/ are committed in this private repository for reproducibility.
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -10,9 +10,22 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RAW = join(ROOT, 'res');
+const RAW_PROCESSED = join(RAW, '已处理');
 const OUT = join(ROOT, 'data', 'curated');
 const MANIFEST = join(ROOT, 'data', 'manifest.json');
 const sha256 = (buffer) => createHash('sha256').update(buffer).digest('hex');
+
+function resolveRawFile(fileName) {
+  const direct = join(RAW, fileName);
+  if (existsSync(direct) && statSync(direct).isFile()) {
+    return { absPath: direct, relPath: `res/${fileName}` };
+  }
+  const processed = join(RAW_PROCESSED, fileName);
+  if (existsSync(processed) && statSync(processed).isFile()) {
+    return { absPath: processed, relPath: `res/已处理/${fileName}` };
+  }
+  throw new Error(`Raw source file not found in res/ or res/已处理/: ${fileName}`);
+}
 
 function parseCsvLine(line) {
   const out = [];
@@ -99,11 +112,17 @@ const rawInventory = [];
 // file is a byte-identical alias of 8802, not another company.
 // ---------------------------------------------------------------------------
 const STOCKS = [
+  { assetId: '1801', name: '大成建设', nameEn: 'Taisei Corp.', file: '1801历史数据.csv' },
+  { assetId: '1802', name: '大林组', nameEn: 'Obayashi Corp.', file: '1802历史数据.csv' },
+  { assetId: '1812', name: '鹿岛建设', nameEn: 'Kajima Corp.', file: '1812历史数据.csv' },
   { assetId: '5401', name: '新日本制铁', nameEn: 'Nippon Steel', file: '5401历史数据.csv' },
+  { assetId: '6501', name: '日立制作所', nameEn: 'Hitachi', file: '6501历史数据.csv' },
   { assetId: '6503', name: '三菱电机', nameEn: 'Mitsubishi Electric', file: '三菱电机.csv' },
+  { assetId: '6701', name: '日本电气', nameEn: 'NEC Corp.', file: '6701历史数据.csv' },
   { assetId: '6752', name: '松下电器', nameEn: 'Panasonic', file: '6752历史数据.csv' },
   { assetId: '6758', name: '索尼', nameEn: 'Sony', file: '6758历史数据.csv' },
   { assetId: '7011', name: '三菱重工', nameEn: 'Mitsubishi Heavy Industries', file: '三菱重工.csv' },
+  { assetId: '7201', name: '日产汽车', nameEn: 'Nissan Motor', file: '7201历史数据.csv' },
   { assetId: '7203', name: '丰田汽车', nameEn: 'Toyota Motor', file: '7203历史数据.csv' },
   { assetId: '7211', name: '三菱汽车', nameEn: 'Mitsubishi Motors', file: '三菱汽车.csv' },
   { assetId: '7267', name: '本田技研', nameEn: 'Honda Motor', file: '7267历史数据.csv' },
@@ -111,8 +130,12 @@ const STOCKS = [
   { assetId: '8001', name: '伊藤忠商事', nameEn: 'Itochu', file: '8001历史数据.csv' },
   { assetId: '8031', name: '三井物产', nameEn: 'Mitsui & Co.', file: '8031历史数据.csv' },
   { assetId: '8058', name: '三菱商事', nameEn: 'Mitsubishi Corp.', file: '8058历史数据.csv' },
+  { assetId: '8604', name: '野村控股', nameEn: 'Nomura Holdings', file: '8604历史数据.csv' },
   { assetId: '8802', name: '三菱地所', nameEn: 'Mitsubishi Estate', file: '8802历史数据.csv' },
   { assetId: '8830', name: '住友不动产', nameEn: 'Sumitomo Realty', file: '8830历史数据.csv' },
+  { assetId: '9501', name: '东京电力', nameEn: 'Tokyo Electric Power', file: '9501历史数据.csv' },
+  { assetId: '9502', name: '中部电力', nameEn: 'Chubu Electric Power', file: '9502历史数据.csv' },
+  { assetId: '9503', name: '关西电力', nameEn: 'Kansai Electric Power', file: '9503历史数据.csv' },
 ];
 const STOCK_HEADERS = ['日期', '收盘', '调整后收盘', '开盘', '高', '低', '交易量', '涨跌幅'];
 const equityRows = [];
@@ -121,7 +144,8 @@ const equitySources = new Map();
 const aliases = [];
 
 for (const stock of STOCKS) {
-  const buffer = readFileSync(join(RAW, stock.file));
+  const resolved = resolveRawFile(stock.file);
+  const buffer = readFileSync(resolved.absPath);
   const table = parseCsv(buffer.toString('utf8'));
   if (JSON.stringify(table[0]) !== JSON.stringify(STOCK_HEADERS)) throw new Error(`${stock.file}: unexpected stock header`);
   const rows = table.slice(1).map((cols) => {
@@ -145,15 +169,27 @@ for (const stock of STOCKS) {
   for (const row of rows) {
     equityRows.push([row.date, stock.assetId, row.open, row.high, row.low, row.close, row.adjClose, row.volume, row.changePct]);
   }
-  rawInventory.push([`res/${stock.file}`, 'equities', 'daily_ohlcv', 'equities/ohlcv_daily.csv', 'used', `asset_id=${stock.assetId}`]);
+  rawInventory.push([resolved.relPath, 'equities', 'daily_ohlcv', 'equities/ohlcv_daily.csv', 'used', `asset_id=${stock.assetId}`]);
 }
 
-const aliasFile = '三菱地产.csv';
-const aliasBuffer = readFileSync(join(RAW, aliasFile));
-const primaryBuffer = readFileSync(join(RAW, '8802历史数据.csv'));
-if (sha256(aliasBuffer) !== sha256(primaryBuffer)) throw new Error('三菱地产.csv no longer equals 8802历史数据.csv');
-aliases.push(['三菱地产.csv', '8802', 'byte_identical_duplicate', '8802历史数据.csv']);
-rawInventory.push(['res/三菱地产.csv', 'equities', 'daily_ohlcv_alias', 'equities/ohlcv_daily.csv', 'duplicate_alias', 'asset_id=8802; identical SHA-256 to 8802历史数据.csv']);
+const KNOWN_DUPLICATES = [
+  { aliasFile: '三菱地产.csv', primaryFile: '8802历史数据.csv', assetId: '8802' },
+  { aliasFile: '9502历史数据 (1).csv', primaryFile: '9502历史数据.csv', assetId: '9502' },
+];
+for (const dup of KNOWN_DUPLICATES) {
+  const aliasResolved = resolveRawFile(dup.aliasFile);
+  const primaryResolved = resolveRawFile(dup.primaryFile);
+  const aliasBuffer = readFileSync(aliasResolved.absPath);
+  const primaryBuffer = readFileSync(primaryResolved.absPath);
+  if (sha256(aliasBuffer) !== sha256(primaryBuffer)) {
+    throw new Error(`${dup.aliasFile} no longer equals ${dup.primaryFile}`);
+  }
+  aliases.push([dup.aliasFile, dup.assetId, 'byte_identical_duplicate', dup.primaryFile]);
+  rawInventory.push([
+    aliasResolved.relPath, 'equities', 'daily_ohlcv_alias', 'equities/ohlcv_daily.csv',
+    'duplicate_alias', `asset_id=${dup.assetId}; identical SHA-256 to ${dup.primaryFile}`,
+  ]);
+}
 
 writeCsv('equities/ohlcv_daily.csv',
   ['date', 'asset_id', 'open', 'high', 'low', 'close', 'adj_close', 'volume', 'change_pct'], equityRows, 0);
@@ -178,7 +214,8 @@ const macroRows = [];
 const macroSeriesRows = [];
 for (const series of FRED) {
   const file = `${series.id}.csv`;
-  const buffer = readFileSync(join(RAW, file));
+  const resolved = resolveRawFile(file);
+  const buffer = readFileSync(resolved.absPath);
   const table = parseCsv(buffer.toString('utf8'));
   if (table[0].length !== 2 || table[0][0] !== 'observation_date' || table[0][1] !== series.id) {
     throw new Error(`${file}: unexpected FRED header`);
@@ -196,7 +233,7 @@ for (const series of FRED) {
   macroRows.push(...rows);
   macroSeriesRows.push([series.id, series.title, series.frequency, series.unit, file,
     rows[0][0], rows[rows.length - 1][0], rows.length, missing]);
-  rawInventory.push([`res/${file}`, 'macro', 'fred_series', 'macro/observations.csv;macro/series.csv', 'used', `series_id=${series.id}`]);
+  rawInventory.push([resolved.relPath, 'macro', 'fred_series', 'macro/observations.csv;macro/series.csv', 'used', `series_id=${series.id}`]);
 }
 macroRows.sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
 writeCsv('macro/series.csv',
@@ -207,7 +244,8 @@ writeCsv('macro/observations.csv', ['date', 'series_id', 'value'], macroRows, 0)
 // ---------------------------------------------------------------------------
 // Ministry of Finance Japan daily JGB yield curve, long form by tenor.
 // ---------------------------------------------------------------------------
-const jgbBuffer = readFileSync(join(RAW, 'jgbcme_all.csv'));
+const jgbResolved = resolveRawFile('jgbcme_all.csv');
+const jgbBuffer = readFileSync(jgbResolved.absPath);
 const jgbLines = jgbBuffer.toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
 const jgbHeaderIndex = jgbLines.findIndex((line) => line.startsWith('Date,'));
 if (jgbHeaderIndex < 0) throw new Error('jgbcme_all.csv: Date header not found');
@@ -227,17 +265,18 @@ for (const line of jgbLines.slice(jgbHeaderIndex + 1)) {
   }
 }
 writeCsv('macro/jgb_yield_curve_daily.csv', ['date', 'tenor_years', 'yield_pct'], jgbRows, 0);
-rawInventory.push(['res/jgbcme_all.csv', 'macro', 'jgb_daily_yield_curve', 'macro/jgb_yield_curve_daily.csv', 'used', `tenors=${tenors.join('|')}; missing_cells=${jgbMissing}`]);
+rawInventory.push([jgbResolved.relPath, 'macro', 'jgb_daily_yield_curve', 'macro/jgb_yield_curve_daily.csv', 'used', `tenors=${tenors.join('|')}; missing_cells=${jgbMissing}`]);
 
 // ---------------------------------------------------------------------------
 // World Bank commodity tables, read from archive.zip via the system tar tool.
 // ---------------------------------------------------------------------------
-const zipBuffer = readFileSync(join(RAW, 'archive.zip'));
+const zipResolved = resolveRawFile('archive.zip');
+const zipBuffer = readFileSync(zipResolved.absPath);
 const zipDir = mkdtempSync(join(tmpdir(), 'bubble-data-curation-'));
 const archiveMembers = [];
 const summary = {};
 try {
-  const tar = spawnSync('tar', ['-xf', join(RAW, 'archive.zip'), '-C', zipDir], { encoding: 'utf8' });
+  const tar = spawnSync('tar', ['-xf', zipResolved.absPath, '-C', zipDir], { encoding: 'utf8' });
   if (tar.status !== 0) throw new Error(`archive.zip extraction failed: ${tar.stderr || tar.error}`);
   for (const name of ['commodities.csv', 'indices_monthly.csv', 'prices_monthly.csv']) {
     const buffer = readFileSync(join(zipDir, name));
@@ -278,26 +317,47 @@ try {
   }));
   summary.pricesRows = pricesRows.length;
   writeCsv('commodities/prices_monthly.csv', pricesHeader, pricesRows, 0);
-  rawInventory.push(['res/archive.zip', 'commodities', 'world_bank_zip', 'commodities/*.csv', 'used', archiveMembers.map((m) => `${m.name}:${m.bytes}`).join('; ')]);
+  rawInventory.push([zipResolved.relPath, 'commodities', 'world_bank_zip', 'commodities/*.csv', 'used', archiveMembers.map((m) => `${m.name}:${m.bytes}`).join('; ')]);
 } finally {
   rmSync(zipDir, { recursive: true, force: true });
 }
 
-// Inventory: every top-level raw file accounted for exactly once.
-const rawFiles = readdirSync(RAW).filter((name) => statSync(join(RAW, name)).isFile());
-for (const name of rawFiles) {
-  if (!rawInventory.some((row) => row[0] === `res/${name}`)) {
-    rawInventory.push([`res/${name}`, 'unclassified', basename(name), '', 'inbox_candidate', 'not mapped; move/convert manually']);
+// Inventory: account for every raw data file under res/ and res/已处理/.
+const rawEntries = [];
+for (const name of readdirSync(RAW)) {
+  const full = join(RAW, name);
+  if (statSync(full).isFile()) {
+    rawEntries.push({ relPath: `res/${name}`, absPath: full, name });
+  }
+}
+if (existsSync(RAW_PROCESSED) && statSync(RAW_PROCESSED).isDirectory()) {
+  for (const name of readdirSync(RAW_PROCESSED)) {
+    const full = join(RAW_PROCESSED, name);
+    if (statSync(full).isFile()) {
+      rawEntries.push({ relPath: `res/已处理/${name}`, absPath: full, name });
+    }
+  }
+}
+for (const entry of rawEntries) {
+  if (!rawInventory.some((row) => row[0] === entry.relPath)) {
+    if (entry.name === 'map') {
+      rawInventory.push([entry.relPath, 'map', 'osm_xml_raw', '', 'deferred', 'OpenHistoricalMap raw OSM XML for offline PNG map rendering']);
+    } else {
+      rawInventory.push([entry.relPath, 'unclassified', basename(entry.name), '', 'inbox_candidate', 'not mapped; move/convert manually']);
+    }
   }
 }
 rawInventory.sort((a, b) => a[0].localeCompare(b[0]));
-if (rawFiles.length !== rawInventory.length) throw new Error(`inventory count ${rawInventory.length} != raw file count ${rawFiles.length}`);
+if (rawEntries.length !== rawInventory.length) throw new Error(`inventory count ${rawInventory.length} != raw file count ${rawEntries.length}`);
 writeCsv('source_inventory.csv', ['source_file', 'dataset', 'raw_kind', 'canonical_output', 'status', 'notes'], rawInventory, -1);
 
-const sources = rawFiles.map((name) => {
-  const buffer = readFileSync(join(RAW, name));
-  return { path: `res/${name}`, bytes: buffer.length, sha256: sha256(buffer) };
-});
+const sources = rawEntries
+  .slice()
+  .sort((a, b) => a.relPath.localeCompare(b.relPath))
+  .map((entry) => {
+    const buffer = readFileSync(entry.absPath);
+    return { path: entry.relPath, bytes: buffer.length, sha256: sha256(buffer) };
+  });
 const manifest = {
   schema_version: 1,
   dataset_version: 'curated-v1',
@@ -319,7 +379,7 @@ const manifest = {
   quality_notes: [
     '股票源文件含两种收盘列：close(原表“收盘”)与adj_close(原表“调整后收盘”)；两者均保留，未自行重算复权因子，也未确认供应商复权方法。',
     '股票中文名文件的三菱电机/三菱汽车/三菱重工按名称与常见东证代码映射为6503/7211/7011，文件内无代码字段，属于名称推断映射。',
-    '三菱地产.csv与8802历史数据.csv字节完全一致，视为同一资产的重复文件，不重复计入14只资产。',
+    '三菱地产.csv与8802历史数据.csv、9502历史数据 (1).csv与9502历史数据.csv各自字节完全一致，视为同一资产的重复文件，不重复计入24只资产。',
     '三菱汽车文件仅覆盖1988-12-05至1991-12-30；其余13只多从1984-01-04开始；8058截止1991-12-24，其余多数1991-12-30。',
     'FRED文件只做日期/数值规范化；频率、单位、标题按series_id元数据标注，未做季节调整、通胀调整或频率转换。JPNRGDPR单位按FRED/PWT口径标注为2017不变价美元百万。',
     'World Bank archive 的 prices_monthly 以 commodity/unit 分行；indices_monthly 保留源表各分项指数水平，源表未在文件中注明基期。commodities.csv是包含2026年近期值的快照摘要，不能当作游戏历史时点数据。',
@@ -331,7 +391,7 @@ const manifest = {
 writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
 console.log(JSON.stringify({
-  raw_files: rawFiles.length,
+  raw_files: rawEntries.length,
   equities: assetRows.length,
   equity_rows: equityRows.length,
   macro_series: macroSeriesRows.length,
