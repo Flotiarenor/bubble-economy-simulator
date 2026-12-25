@@ -315,8 +315,17 @@
     return G.overviewV2Source || null;
   }
 
+  function multiProvider() {
+    return G.overviewMultiSource || null;
+  }
+
   function modeIsV2() {
     return !!(G.engineV2Mode && G.engineV2Mode.isActive());
+  }
+
+  function modeIsMulti() {
+    return !!(G.engineV2Mode && typeof G.engineV2Mode.isMultiActive === 'function'
+      && G.engineV2Mode.isMultiActive());
   }
 
   function isV2State(state) {
@@ -331,12 +340,28 @@
       && !state.metrics);
   }
 
+  function isMultiState(state) {
+    if (G.engineV2Mode && typeof G.engineV2Mode.isMultiState === 'function') {
+      return G.engineV2Mode.isMultiState(state);
+    }
+    return !!(state && state.schemaVersion === 2
+      && typeof state.turnIndex === 'number'
+      && typeof state.cashYen === 'number'
+      && state.scenario && state.markets && state.positions && state.land
+      && Array.isArray(state.contracts)
+      && !state.metrics);
+  }
+
   function wrapProviderMethod(method, stateIndex) {
     var legacy = SRC[method];
     if (typeof legacy !== 'function') return;
     SRC[method] = function () {
+      var multi = multiProvider();
       var v2 = v2Provider();
       var state = typeof stateIndex === 'number' ? arguments[stateIndex] : undefined;
+      var useMulti = !!multi && typeof multi[method] === 'function'
+        && (isMultiState(state) || ((state === undefined || state === null) && modeIsMulti()));
+      if (useMulti) return multi[method].apply(multi, arguments);
       var useV2 = !!v2 && typeof v2[method] === 'function'
         && (isV2State(state) || ((state === undefined || state === null) && modeIsV2()));
       if (useV2) return v2[method].apply(v2, arguments);
@@ -346,6 +371,7 @@
 
   SRC.isV2State = isV2State;
   SRC.isEngineV2State = isV2State;
+  SRC.isMultiState = isMultiState;
 
   wrapProviderMethod('getPeriods', 0);
   wrapProviderMethod('getAssets', 0);

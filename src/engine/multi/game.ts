@@ -1,14 +1,37 @@
 import { InvariantError, RuleError } from '../errors';
 import {
-  BP,
-  assertSafeInteger,
   assertNonNegativeSafeInteger,
+  assertSafeInteger,
+  clampInt,
   mulDivFloorUnsigned,
   priceDeviationBp,
   requirePositiveSafeInteger,
   safeAdd,
   safeMul,
 } from '../math';
+import {
+  MULTI_POOL_IDS,
+  borrowFromProduct,
+  computeNetWorthYen,
+  poolAvailableYen,
+  poolCapacityYen,
+  poolIdForCollateral,
+  poolSummary,
+  productAnnualRateBp,
+  productDefinition,
+  productShortBp,
+  repayContract,
+  settleMonthCloseCredit,
+  totalDebtYen,
+  totalUnpaidInterestYen,
+} from './credit';
+import {
+  buyLandParcel,
+  currentLandReferenceValue,
+  quoteLandSale,
+  refreshLandMarketAtClose,
+  sellLandParcel,
+} from './land';
 import {
   POOL_IDS,
   assetConcentrationBp,
@@ -28,6 +51,8 @@ import type {
   MultiEngineEvent,
   MultiGameState,
   MultiGameView,
+  MultiMonthContractSnapshot,
+  MultiMonthLandSnapshot,
   MultiMonthPositionSnapshot,
   MultiMonthReport,
   MultiStockAssetDefinition,
@@ -35,7 +60,20 @@ import type {
   ScenarioActDefinition,
 } from './types';
 
-const COMMAND_TYPES: ReadonlySet<string> = new Set(['BuyAsset', 'SellAsset', 'AdvanceMonth']);
+const COMMAND_TYPES: ReadonlySet<string> = new Set([
+  'BuyAsset',
+  'SellAsset',
+  'BuyLand',
+  'SellLand',
+  'Borrow',
+  'Repay',
+  'ExecuteService',
+  'MarkNewsRead',
+  'AdvanceMonth',
+]);
+
+const VALID_END_REASONS: ReadonlySet<string> = new Set(['NONE', 'HORIZON', 'DEFAULT', 'BANKRUPTCY']);
+const VALID_CONTRACT_STATUSES: ReadonlySet<string> = new Set(['active', 'delinquent', 'defaulted', 'closed']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -88,7 +126,7 @@ export function actForTurn(scenario: MultiStockScenario, turnIndex: number): Sce
 
 export function currentActForState(state: MultiGameState): ScenarioActDefinition | null {
   if (state.scenario.turns === 0) return null;
-  const turn = state.ended ? state.scenario.turns - 1 : Math.min(state.turnIndex, state.scenario.turns - 1);
+  const turn = state.ended ? Math.min(state.turnIndex, state.scenario.turns - 1) : Math.min(state.turnIndex, state.scenario.turns - 1);
   return actForTurn(state.scenario, turn);
 }
 
@@ -98,28 +136,29 @@ function scenarioAsset(scenario: MultiStockScenario, assetId: string): MultiStoc
   return asset;
 }
 
+function isAssetListedAt(asset: MultiStockAssetDefinition, turnIndex: number): boolean {
+  return turnIndex >= (asset.ipoTurnIndex ?? 0);
+}
+
 export function computeStockIndex(state: MultiGameState, useReference = false): number {
-  let index = 0;
+  const effectiveTurn = state.ended ? Math.max(0, state.turnIndex - 1) : state.turnIndex;
+  let listedWeightTotal = 0;
+  let weightedSum = 0;
   for (const asset of state.scenario.assets) {
+    if (!isAssetListedAt(asset, effectiveTurn)) continue;
     const price = useReference
       ? currentReferencePrice(state, asset.id)
       : state.markets[asset.id]!.priceYen;
-    index = safeAdd(
-      index,
+    listedWeightTotal = safeAdd(listedWeightTotal, asset.indexWeightBp, 'listed index weight total');
+    weightedSum = safeAdd(
+      weightedSum,
       mulDivFloorUnsigned(asset.indexWeightBp, price, asset.initialReferencePriceYen, 'stock index contribution'),
       'stock index',
     );
   }
-  return index;
-}
-
-function netWorthYen(state: MultiGameState): number {
-  let total = state.cashYen;
-  for (const asset of state.scenario.assets) {
-    const position = state.positions[asset.id]!;
-    total = safeAdd(total, safeMul(position.qty, state.markets[asset.id]!.priceYen, 'position market value'), 'net worth');
-  }
-  return total;
+  if (listedWeightTotal <= 0) return 0;
+  if (listedWeightTotal === 10_000) return weightedSum;
+  return mulDivFloorUnsigned(weightedSum, 10_000, listedWeightTotal, 'normalized stock index');
 }
 
 export function createGame(inputScenario: MultiStockScenario): MultiGameState {
@@ -127,6 +166,7 @@ export function createGame(inputScenario: MultiStockScenario): MultiGameState {
   const scenario = structuredClone(inputScenario);
   const positions: MultiGameState['positions'] = {};
   const markets: MultiGameState['markets'] = {};
+  const land: MultiGameState['land'] = {};
   for (const asset of scenario.assets) {
     positions[asset.id] = { qty: 0, costYen: 0 };
     markets[asset.id] = {
@@ -143,6 +183,13 @@ export function createGame(inputScenario: MultiStockScenario): MultiGameState {
       nextLadderOrderId: 1,
     };
   }
+  for (const parcel of scenario.landParcels) {
+    land[parcel.id] = {
+      owned: false,
+      costYen: 0,
+      marketValueYen: parcel.initialValueYen,
+    };
+  }
   const state: MultiGameState = {
     schemaVersion: 2,
     scenario,
@@ -155,6 +202,12 @@ export function createGame(inputScenario: MultiStockScenario): MultiGameState {
     cashYen: scenario.initialCashYen,
     positions,
     markets,
+    land,
+    contracts: [],
+    nextContractNumber: 1,
+    forcedSaleCount: 0,
+    acquisitionGauge: scenario.credit.acquisitionGaugeStart,
+    readNewsIds: [],
     rng: { seed: scenario.gameplaySeed, state: scenario.gameplaySeed, drawCount: 0 },
     journal: [],
     reports: [],
@@ -170,6 +223,17 @@ function fingerprint(command: MultiCommand): string {
     case 'BuyAsset':
     case 'SellAsset':
       return JSON.stringify({ type: command.type, assetId: command.assetId, qty: command.qty });
+    case 'BuyLand':
+    case 'SellLand':
+      return JSON.stringify({ type: command.type, parcelId: command.parcelId });
+    case 'Borrow':
+      return JSON.stringify({ type: command.type, productId: command.productId, amountYen: command.amountYen });
+    case 'Repay':
+      return JSON.stringify({ type: command.type, contractId: command.contractId, amountYen: command.amountYen });
+    case 'ExecuteService':
+      return JSON.stringify({ type: command.type, productId: command.productId, parcelId: command.parcelId });
+    case 'MarkNewsRead':
+      return JSON.stringify({ type: command.type, newsId: command.newsId });
     case 'AdvanceMonth':
       return JSON.stringify({ type: command.type });
   }
@@ -196,15 +260,20 @@ function validateReceiptFingerprint(receipt: Record<string, unknown>, commandTyp
   }
   const keys = Object.keys(parsed).sort();
   if (commandType === 'BuyAsset' || commandType === 'SellAsset') {
-    if (keys.join(',') !== 'assetId,qty,type') {
-      throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
-    }
-    if (typeof parsed.assetId !== 'string' || parsed.assetId.trim() === '') {
-      throw new InvariantError(`${label}.commandFingerprint.assetId is invalid`);
-    }
-    if (!Number.isSafeInteger(parsed.qty) || (parsed.qty as number) <= 0) {
-      throw new InvariantError(`${label}.commandFingerprint.qty is invalid`);
-    }
+    if (keys.join(',') !== 'assetId,qty,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
+    if (typeof parsed.assetId !== 'string' || parsed.assetId.trim() === '') throw new InvariantError(`${label}.commandFingerprint.assetId is invalid`);
+    if (!Number.isSafeInteger(parsed.qty) || (parsed.qty as number) <= 0) throw new InvariantError(`${label}.commandFingerprint.qty is invalid`);
+  } else if (commandType === 'BuyLand' || commandType === 'SellLand') {
+    if (keys.join(',') !== 'parcelId,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
+    if (typeof parsed.parcelId !== 'string' || parsed.parcelId.trim() === '') throw new InvariantError(`${label}.commandFingerprint.parcelId is invalid`);
+  } else if (commandType === 'Borrow') {
+    if (keys.join(',') !== 'amountYen,productId,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
+  } else if (commandType === 'Repay') {
+    if (keys.join(',') !== 'amountYen,contractId,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
+  } else if (commandType === 'ExecuteService') {
+    if (keys.join(',') !== 'parcelId,productId,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
+  } else if (commandType === 'MarkNewsRead') {
+    if (keys.join(',') !== 'newsId,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
   } else if (keys.join(',') !== 'type') {
     throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
   }
@@ -215,14 +284,17 @@ function validateStateShape(state: unknown): asserts state is MultiGameState {
   if (!isRecord(state.scenario)) throw new InvariantError('state.scenario must be an object');
   if (!isRecord(state.positions)) throw new InvariantError('state.positions must be an object');
   if (!isRecord(state.markets)) throw new InvariantError('state.markets must be an object');
+  if (!isRecord(state.land)) throw new InvariantError('state.land must be an object');
+  if (!Array.isArray(state.contracts)) throw new InvariantError('state.contracts must be an array');
+  if (!Array.isArray(state.readNewsIds)) throw new InvariantError('state.readNewsIds must be an array');
   if (!isRecord(state.receipts)) throw new InvariantError('state.receipts must be an object');
   if (!isRecord(state.rng)) throw new InvariantError('state.rng must be an object');
   if (!Array.isArray(state.journal)) throw new InvariantError('state.journal must be an array');
   if (!Array.isArray(state.reports)) throw new InvariantError('state.reports must be an array');
   if (state.schemaVersion !== 2) throw new InvariantError('unsupported multi-asset state schema');
   if (typeof state.ended !== 'boolean') throw new InvariantError('state.ended must be boolean');
-  if (state.endReason !== 'NONE' && state.endReason !== 'HORIZON') {
-    throw new InvariantError('state.endReason is invalid for Stage A');
+  if (typeof state.endReason !== 'string' || !VALID_END_REASONS.has(state.endReason)) {
+    throw new InvariantError('state.endReason is invalid');
   }
 }
 
@@ -278,6 +350,65 @@ function validatePositionsAndMarkets(state: MultiGameState): void {
     const external = externalInventoryTotal(state, asset.id);
     if (safeAdd(external, position.qty, 'share conservation') !== asset.market.totalFloatQty) {
       throw new InvariantError(`${asset.id} external inventories plus position must conserve totalFloatQty`);
+    }
+  }
+}
+
+function validateLandAndContracts(state: MultiGameState): void {
+  const landIds = state.scenario.landParcels.map((parcel) => parcel.id);
+  if (Object.keys(state.land).length !== landIds.length) {
+    throw new InvariantError('land must contain exactly the scenario parcels');
+  }
+  for (const parcelDef of state.scenario.landParcels) {
+    const parcel = state.land[parcelDef.id];
+    if (!parcel || !isRecord(parcel)) throw new InvariantError(`missing land state for ${parcelDef.id}`);
+    if (typeof parcel.owned !== 'boolean') throw new InvariantError(`${parcelDef.id}.owned must be boolean`);
+    assertNonNegativeSafeInteger(parcel.costYen, `${parcelDef.id}.costYen`);
+    assertSafeInteger(parcel.marketValueYen, `${parcelDef.id}.marketValueYen`);
+    if (parcel.marketValueYen <= 0) throw new InvariantError(`${parcelDef.id}.marketValueYen must be positive`);
+    if (!parcel.owned && parcel.costYen !== 0) throw new InvariantError(`${parcelDef.id} unowned parcel must have zero cost`);
+  }
+
+  assertSafeInteger(state.nextContractNumber, 'nextContractNumber');
+  if (state.nextContractNumber < 1) throw new InvariantError('nextContractNumber must be >= 1');
+  assertNonNegativeSafeInteger(state.forcedSaleCount, 'forcedSaleCount');
+  assertNonNegativeSafeInteger(state.acquisitionGauge, 'acquisitionGauge');
+  if (state.acquisitionGauge > 10_000) throw new InvariantError('acquisitionGauge exceeds 10000');
+
+  const contractIds = new Set<string>();
+  const productIds = new Set(state.scenario.bankProducts.map((product) => product.id));
+  for (const contract of state.contracts) {
+    if (!isRecord(contract) || !isRecord(contract.terms) || !isRecord(contract.balance)) {
+      throw new InvariantError('invalid loan contract entry');
+    }
+    const { terms, balance } = contract;
+    if (typeof terms.contractId !== 'string' || terms.contractId.trim() === '') throw new InvariantError('contractId invalid');
+    if (contractIds.has(terms.contractId)) throw new InvariantError(`duplicate contractId ${terms.contractId}`);
+    contractIds.add(terms.contractId);
+    if (typeof terms.productId !== 'string' || !productIds.has(terms.productId)) {
+      throw new InvariantError(`unknown contract productId ${String(terms.productId)}`);
+    }
+    if (!MULTI_POOL_IDS.includes(terms.poolId)) throw new InvariantError('invalid contract poolId');
+    if (typeof terms.isShortTerm !== 'boolean') throw new InvariantError('contract isShortTerm must be boolean');
+    assertNonNegativeSafeInteger(terms.originalPrincipalYen, 'contract originalPrincipalYen');
+    assertNonNegativeSafeInteger(terms.annualRateBp, 'contract annualRateBp');
+    assertNonNegativeSafeInteger(terms.termMonths, 'contract termMonths');
+    assertNonNegativeSafeInteger(terms.openedTurnIndex, 'contract openedTurnIndex');
+    assertNonNegativeSafeInteger(terms.maturityTurnIndex, 'contract maturityTurnIndex');
+    assertNonNegativeSafeInteger(balance.principalYen, 'contract principalYen');
+    assertNonNegativeSafeInteger(balance.unpaidInterestYen, 'contract unpaidInterestYen');
+    if (typeof balance.status !== 'string' || !VALID_CONTRACT_STATUSES.has(balance.status)) {
+      throw new InvariantError(`invalid contract status ${String(balance.status)}`);
+    }
+    if (balance.status === 'closed' && (balance.principalYen !== 0 || balance.unpaidInterestYen !== 0)) {
+      throw new InvariantError('closed contract must have zero principal and interest');
+    }
+  }
+
+  const newsIds = new Set(state.scenario.news.map((item) => item.id));
+  for (const id of state.readNewsIds) {
+    if (typeof id !== 'string' || !newsIds.has(id)) {
+      throw new InvariantError(`unknown readNewsId ${String(id)}`);
     }
   }
 }
@@ -356,8 +487,9 @@ export function validateState(state: MultiGameState): void {
   assertSafeInteger(state.turnIndex, 'turnIndex');
   if (state.turnIndex < 0 || state.turnIndex > state.scenario.turns) throw new InvariantError('turnIndex out of range');
   if (state.ended) {
-    if (state.turnIndex !== state.scenario.turns || state.endReason !== 'HORIZON') {
-      throw new InvariantError('ended state must be at turns with HORIZON');
+    if (state.endReason === 'NONE') throw new InvariantError('ended state must have a non-NONE endReason');
+    if (state.endReason === 'HORIZON' && state.turnIndex !== state.scenario.turns) {
+      throw new InvariantError('HORIZON ended state must be at turns');
     }
   } else if (state.turnIndex >= state.scenario.turns || state.endReason !== 'NONE') {
     throw new InvariantError('live state must be before turns with endReason NONE');
@@ -365,6 +497,7 @@ export function validateState(state: MultiGameState): void {
   assertNonNegativeSafeInteger(state.cashYen, 'cashYen');
   if (state.cashYen > state.scenario.limits.maxMoneyYen) throw new InvariantError('cash exceeds technical money limit');
   validatePositionsAndMarkets(state);
+  validateLandAndContracts(state);
   if (!Number.isSafeInteger(state.rng.seed) || state.rng.seed < 0 || state.rng.seed > 0xffffffff) {
     throw new InvariantError('rng.seed is invalid');
   }
@@ -378,31 +511,82 @@ export function validateState(state: MultiGameState): void {
 }
 
 function receiptSummary(events: MultiEngineEvent[], command: MultiCommand, state: MultiGameState): Record<string, string | number | boolean | null> {
-  if (command.type === 'AdvanceMonth') {
-    const closed = events.find((event) => event.type === 'MonthClosed');
-    return {
-      turnIndex: Number(closed?.details.turnIndex ?? state.turnIndex - 1),
-      monthLabel: String(closed?.details.monthLabel ?? ''),
-      ended: state.ended,
-      endReason: state.endReason,
-      cashYen: state.cashYen,
-    };
+  switch (command.type) {
+    case 'AdvanceMonth': {
+      const closed = events.find((event) => event.type === 'MonthClosed');
+      return {
+        turnIndex: Number(closed?.details.turnIndex ?? state.turnIndex - 1),
+        monthLabel: String(closed?.details.monthLabel ?? ''),
+        ended: state.ended,
+        endReason: state.endReason,
+        cashYen: state.cashYen,
+        totalDebtYen: totalDebtYen(state),
+        forcedSalesThisMonth: Number(closed?.details.forcedSalesThisMonth ?? 0),
+      };
+    }
+    case 'BuyAsset':
+    case 'SellAsset': {
+      const trade = events.find((event) => event.type === 'TradeFilled');
+      return {
+        assetId: command.assetId,
+        qtyRequested: command.qty,
+        qtyFilled: Number(trade?.details.qty ?? 0),
+        finalPriceYen: Number(trade?.details.finalPriceYen ?? 0),
+        cashYen: state.cashYen,
+        positionQty: state.positions[command.assetId]?.qty ?? 0,
+      };
+    }
+    case 'BuyLand': {
+      return {
+        parcelId: command.parcelId,
+        owned: state.land[command.parcelId]?.owned ?? false,
+        priceYen: state.land[command.parcelId]?.costYen ?? 0,
+        cashYen: state.cashYen,
+      };
+    }
+    case 'SellLand':
+    case 'ExecuteService': {
+      const sold = events.find((event) => event.type === 'LandSold');
+      return {
+        parcelId: command.parcelId,
+        owned: state.land[command.parcelId]?.owned ?? false,
+        netProceedsYen: Number(sold?.details.netProceedsYen ?? 0),
+        cashYen: state.cashYen,
+      };
+    }
+    case 'Borrow': {
+      return {
+        productId: command.productId,
+        amountYen: command.amountYen,
+        openedCount: events.filter((event) => event.type === 'LoanOpened').length,
+        cashYen: state.cashYen,
+        totalDebtYen: totalDebtYen(state),
+      };
+    }
+    case 'Repay': {
+      const repaid = events.find((event) => event.type === 'LoanRepaid');
+      return {
+        contractId: command.contractId,
+        amountYen: command.amountYen,
+        closed: Boolean(repaid?.details.closed ?? false),
+        cashYen: state.cashYen,
+        totalDebtYen: totalDebtYen(state),
+      };
+    }
+    case 'MarkNewsRead': {
+      return {
+        newsId: command.newsId,
+        read: state.readNewsIds.includes(command.newsId),
+      };
+    }
   }
-  const trade = events.find((event) => event.type === 'TradeFilled');
-  return {
-    assetId: command.assetId,
-    qtyRequested: command.qty,
-    qtyFilled: Number(trade?.details.qty ?? 0),
-    finalPriceYen: Number(trade?.details.finalPriceYen ?? 0),
-    cashYen: state.cashYen,
-    positionQty: state.positions[command.assetId]?.qty ?? 0,
-  };
 }
 
 function buildReport(
   state: MultiGameState,
   closingTurn: number,
   events: MultiEngineEvent[],
+  credit: { dividendIncomeYen: number; rentIncomeYen: number; forcedSalesThisMonth: number },
 ): MultiMonthReport {
   const positions: MultiMonthPositionSnapshot[] = state.scenario.assets.map((asset) => {
     const position = state.positions[asset.id]!;
@@ -414,6 +598,24 @@ function buildReport(
       marketValueYen: safeMul(position.qty, state.markets[asset.id]!.priceYen, 'report market value'),
     };
   });
+  const land: MultiMonthLandSnapshot[] = state.scenario.landParcels.map((parcelDef) => {
+    const parcel = state.land[parcelDef.id]!;
+    return {
+      parcelId: parcelDef.id,
+      owned: parcel.owned,
+      costYen: parcel.costYen,
+      marketValueYen: parcel.marketValueYen,
+    };
+  });
+  const contracts: MultiMonthContractSnapshot[] = state.contracts.map((contract) => ({
+    contractId: contract.terms.contractId,
+    productId: contract.terms.productId,
+    poolId: contract.terms.poolId,
+    isShortTerm: contract.terms.isShortTerm,
+    principalYen: contract.balance.principalYen,
+    unpaidInterestYen: contract.balance.unpaidInterestYen,
+    status: contract.balance.status,
+  }));
   const referencePricesYen: Record<string, number> = {};
   const closingPricesYen: Record<string, number> = {};
   for (const asset of state.scenario.assets) {
@@ -427,15 +629,23 @@ function buildReport(
     referencePricesYen,
     closingPricesYen,
     positions,
+    land,
+    contracts,
     cashYen: state.cashYen,
-    netWorthYen: netWorthYen(state),
+    totalDebtYen: totalDebtYen(state),
+    unpaidInterestYen: totalUnpaidInterestYen(state),
+    dividendIncomeYen: credit.dividendIncomeYen,
+    rentIncomeYen: credit.rentIncomeYen,
+    forcedSalesThisMonth: credit.forcedSalesThisMonth,
+    netWorthYen: computeNetWorthYen(state),
     stockIndexPoints: computeStockIndex(state, false),
     referenceStockIndexPoints: computeStockIndex(state, true),
+    acquisitionGauge: state.acquisitionGauge,
     events,
   };
 }
 
-/** Single public mutation path for the Stage A multi-asset core. */
+/** Single public mutation path for the multi-asset core. */
 export function dispatch(state: MultiGameState, command: MultiCommand, expectedRevision?: number): MultiDispatchResult {
   try {
     validateCommandId(command);
@@ -464,6 +674,12 @@ export function dispatch(state: MultiGameState, command: MultiCommand, expectedR
       case 'SellAsset': {
         requirePositiveSafeInteger(command.qty, 'qty', 'INVALID_QUANTITY');
         const asset = scenarioAsset(draft.scenario, command.assetId);
+        if (!isAssetListedAt(asset, draft.turnIndex)) {
+          throw new RuleError(
+            'ASSET_NOT_LISTED',
+            `${asset.id} (${asset.name}) is not listed until turn ${asset.ipoTurnIndex ?? 0}`,
+          );
+        }
         if (command.qty > draft.scenario.limits.maxOrderQty) {
           throw new RuleError('ORDER_LIMIT', 'Order quantity exceeds maxOrderQty');
         }
@@ -475,21 +691,113 @@ export function dispatch(state: MultiGameState, command: MultiCommand, expectedR
         if (trade.filledQty <= 0) throw new RuleError('NO_LIQUIDITY', 'Order received no fill');
         break;
       }
+      case 'BuyLand': {
+        events.push(buyLandParcel(draft, command.parcelId));
+        break;
+      }
+      case 'SellLand': {
+        events.push(sellLandParcel(draft, command.parcelId).event);
+        break;
+      }
+      case 'ExecuteService': {
+        const product = productDefinition(draft, command.productId);
+        if (product.type !== 'service' || product.collateral !== 'land') {
+          throw new RuleError('UNSUPPORTED_SERVICE', `${product.id} is not a land sale service`);
+        }
+        events.push(sellLandParcel(draft, command.parcelId, { viaService: product.id }).event);
+        break;
+      }
+      case 'Borrow': {
+        events.push(...borrowFromProduct(draft, command.productId, command.amountYen));
+        break;
+      }
+      case 'Repay': {
+        events.push(repayContract(draft, command.contractId, command.amountYen));
+        break;
+      }
+      case 'MarkNewsRead': {
+        const newsItem = draft.scenario.news.find((item) => item.id === command.newsId);
+        if (!newsItem) throw new RuleError('UNKNOWN_NEWS', `Unknown news ${command.newsId}`);
+        if (newsItem.atTurn > draft.turnIndex) {
+          throw new RuleError('NEWS_LOCKED', `News ${command.newsId} has not unlocked yet`);
+        }
+        if (!draft.readNewsIds.includes(newsItem.id)) {
+          draft.readNewsIds.push(newsItem.id);
+          events.push({
+            type: 'NewsRead',
+            turnIndex: draft.turnIndex,
+            details: { newsId: newsItem.id, title: newsItem.title },
+          });
+        }
+        break;
+      }
       case 'AdvanceMonth': {
         if (draft.turnIndex >= draft.scenario.turns) throw new RuleError('GAME_OVER', 'No turns remain');
         const closingTurn = draft.turnIndex;
+
+        // 1. Refresh all listed stock markets to the frozen reference path.
+        //    Unlisted stocks (mid-game IPOs) wait silently until ipoTurnIndex.
         for (const asset of draft.scenario.assets) {
+          if (!isAssetListedAt(asset, closingTurn)) continue;
           const currentReference = currentReferencePrice(draft, asset.id);
           const newReference = asset.referenceClosesYen[closingTurn]!;
           const event = refreshAssetMarketAtClose(draft, asset.id, closingTurn, currentReference, newReference);
           events.push(event);
         }
+
+        // 2. Refresh all land parcel market values (no pending appraisal lock).
+        events.push(...refreshLandMarketAtClose(draft, closingTurn));
+
+        // 3. Advance turn index and emit IPO events for stocks listing on the new turn.
         draft.turnIndex = closingTurn + 1;
-        if (draft.turnIndex >= draft.scenario.turns) {
+        if (draft.turnIndex < draft.scenario.turns) {
+          for (const asset of draft.scenario.assets) {
+            if ((asset.ipoTurnIndex ?? 0) === draft.turnIndex && draft.turnIndex > 0) {
+              events.push({
+                type: 'AssetListed',
+                turnIndex: draft.turnIndex,
+                details: {
+                  assetId: asset.id,
+                  ticker: asset.ticker,
+                  name: asset.name,
+                  ipoPriceYen: asset.initialReferencePriceYen,
+                },
+              });
+            }
+          }
+        }
+
+        // 4. Settle income, interest, maturing rollover, cash-first margin calls, and default/bankruptcy.
+        const creditResult = settleMonthCloseCredit(draft, closingTurn);
+        events.push(...creditResult.events);
+
+        // 5. Unlock news events for the newly entered turn and update acquisition gauge.
+        if (!draft.ended && draft.turnIndex < draft.scenario.turns) {
+          for (const item of draft.scenario.news) {
+            if (item.atTurn === draft.turnIndex) {
+              if (item.gaugeDelta !== 0) {
+                draft.acquisitionGauge = clampInt(draft.acquisitionGauge + item.gaugeDelta, 0, 10_000);
+              }
+              events.push({
+                type: 'NewsUnlocked',
+                turnIndex: draft.turnIndex,
+                details: {
+                  newsId: item.id,
+                  title: item.title,
+                  gaugeDelta: item.gaugeDelta,
+                  acquisitionGauge: draft.acquisitionGauge,
+                },
+              });
+            }
+          }
+        }
+
+        if (!draft.ended && draft.turnIndex >= draft.scenario.turns) {
           draft.ended = true;
           draft.endReason = 'HORIZON';
         }
-        const report = buildReport(draft, closingTurn, [...events]);
+
+        const report = buildReport(draft, closingTurn, [...events], creditResult);
         const closedEvent: MultiEngineEvent = {
           type: 'MonthClosed',
           turnIndex: closingTurn,
@@ -499,6 +807,10 @@ export function dispatch(state: MultiGameState, command: MultiCommand, expectedR
             actId: report.actId,
             closedPriceCount: Object.keys(report.closingPricesYen).length,
             stockIndexPoints: report.stockIndexPoints,
+            totalDebtYen: report.totalDebtYen,
+            dividendIncomeYen: report.dividendIncomeYen,
+            rentIncomeYen: report.rentIncomeYen,
+            forcedSalesThisMonth: report.forcedSalesThisMonth,
             ended: draft.ended,
             endReason: draft.endReason,
           },
@@ -530,15 +842,19 @@ export function dispatch(state: MultiGameState, command: MultiCommand, expectedR
 
 export function getView(state: MultiGameState): MultiGameView {
   validateState(state);
-  const displayTurn = state.ended ? state.scenario.turns - 1 : Math.min(state.turnIndex, state.scenario.turns - 1);
+  const displayTurn = state.ended ? Math.min(state.turnIndex, state.scenario.turns - 1) : Math.min(state.turnIndex, state.scenario.turns - 1);
   const markets = state.scenario.assets.map((asset) => {
     const market = state.markets[asset.id]!;
     const reference = currentReferencePrice(state, asset.id);
     const liquidity = assetLadderTotals(state, asset.id);
+    const ipoTurnIndex = asset.ipoTurnIndex ?? 0;
     return {
       assetId: asset.id,
       ticker: asset.ticker,
       name: asset.name,
+      sector: asset.sector,
+      listed: isAssetListedAt(asset, displayTurn),
+      ipoTurnIndex,
       priceYen: market.priceYen,
       referencePriceYen: reference,
       premiumToReferenceBp: priceDeviationBp(market.priceYen, reference),
@@ -552,10 +868,13 @@ export function getView(state: MultiGameState): MultiGameView {
     const position = state.positions[asset.id]!;
     const price = state.markets[asset.id]!.priceYen;
     const value = safeMul(position.qty, price, 'position view value');
+    const ipoTurnIndex = asset.ipoTurnIndex ?? 0;
     return {
       assetId: asset.id,
       ticker: asset.ticker,
       name: asset.name,
+      listed: isAssetListedAt(asset, displayTurn),
+      ipoTurnIndex,
       qty: position.qty,
       costYen: position.costYen,
       priceYen: price,
@@ -563,6 +882,81 @@ export function getView(state: MultiGameState): MultiGameView {
       unrealizedPnlYen: value - position.costYen,
     };
   });
+  const land = state.scenario.landParcels.map((parcelDef) => {
+    const parcel = state.land[parcelDef.id]!;
+    const quote = quoteLandSale(state, parcelDef.id);
+    return {
+      parcelId: parcelDef.id,
+      name: parcelDef.name,
+      kind: parcelDef.kind,
+      x: parcelDef.x,
+      y: parcelDef.y,
+      owned: parcel.owned,
+      costYen: parcel.costYen,
+      marketValueYen: parcel.marketValueYen,
+      referenceValueYen: currentLandReferenceValue(state, parcelDef.id),
+      sellQuoteYen: quote.netProceedsYen,
+      unrealizedPnlYen: parcel.owned ? parcel.marketValueYen - parcel.costYen : 0,
+    };
+  });
+  const pools = {
+    stock: poolSummary(state, 'stock'),
+    land: poolSummary(state, 'land'),
+    unsecured: poolSummary(state, 'unsecured'),
+  };
+  const products = state.scenario.bankProducts.map((product) => {
+    if (product.type !== 'loan') {
+      return {
+        id: product.id,
+        name: product.name,
+        type: product.type,
+        collateral: product.collateral,
+        annualRateBp: null,
+        shortBp: null,
+        capacityYen: 0,
+        availableYen: 0,
+      };
+    }
+    const poolId = poolIdForCollateral(product.collateral);
+    return {
+      id: product.id,
+      name: product.name,
+      type: product.type,
+      collateral: product.collateral,
+      annualRateBp: productAnnualRateBp(state, product),
+      shortBp: productShortBp(state, product),
+      capacityYen: poolCapacityYen(state, poolId),
+      availableYen: poolAvailableYen(state, poolId),
+    };
+  });
+  const productNames = new Map(state.scenario.bankProducts.map((product) => [product.id, product.name]));
+  const contracts = state.contracts.map((contract) => ({
+    contractId: contract.terms.contractId,
+    productId: contract.terms.productId,
+    productName: productNames.get(contract.terms.productId) ?? contract.terms.productId,
+    poolId: contract.terms.poolId,
+    isShortTerm: contract.terms.isShortTerm,
+    originalPrincipalYen: contract.terms.originalPrincipalYen,
+    annualRateBp: contract.terms.annualRateBp,
+    termMonths: contract.terms.termMonths,
+    openedTurnIndex: contract.terms.openedTurnIndex,
+    maturityTurnIndex: contract.terms.maturityTurnIndex,
+    principalYen: contract.balance.principalYen,
+    unpaidInterestYen: contract.balance.unpaidInterestYen,
+    status: contract.balance.status,
+  }));
+  const news = state.scenario.news
+    .filter((item) => item.atTurn <= displayTurn)
+    .map((item) => ({
+      id: item.id,
+      atTurn: item.atTurn,
+      title: item.title,
+      text: item.text,
+      gaugeDelta: item.gaugeDelta,
+      read: state.readNewsIds.includes(item.id),
+    }));
+  const unreadNewsCount = news.filter((item) => !item.read).length;
+
   return {
     schemaVersion: 2,
     scenarioId: state.scenarioId,
@@ -577,7 +971,17 @@ export function getView(state: MultiGameState): MultiGameView {
     cashYen: state.cashYen,
     positions,
     markets,
-    netWorthYen: netWorthYen(state),
+    land,
+    pools,
+    products,
+    contracts,
+    news,
+    unreadNewsCount,
+    acquisitionGauge: state.acquisitionGauge,
+    totalDebtYen: totalDebtYen(state),
+    totalUnpaidInterestYen: totalUnpaidInterestYen(state),
+    forcedSaleCount: state.forcedSaleCount,
+    netWorthYen: computeNetWorthYen(state),
     stockIndexPoints: computeStockIndex(state, false),
     referenceStockIndexPoints: computeStockIndex(state, true),
     currentPolicy: state.ended ? null : state.scenario.policyByTurn[Math.min(state.turnIndex, state.scenario.turns - 1)] ?? null,

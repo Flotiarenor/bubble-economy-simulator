@@ -63,8 +63,10 @@
 
   function signedNumber(value) {
     if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-    if (value > 0) return '+' + numberWithCommas(value);
-    return numberWithCommas(value);
+    var clean = Math.round(value * 1000) / 1000;
+    if (Object.is(clean, -0)) clean = 0;
+    if (clean > 0) return '+' + numberWithCommas(clean);
+    return numberWithCommas(clean);
   }
 
   function bpTone(valueBp) {
@@ -343,7 +345,7 @@
           low: p.low,
           volume: p.volume,
           turnover: p.turnover,
-          change: p.price - base,
+          change: round2(p.price - base),
           changeBp: ch,
           tone: bpTone(ch),
           volumeTone: p.price >= p.open ? 'up' : 'down'
@@ -358,7 +360,7 @@
       var b = bars[i];
       var prev = i > 0 ? bars[i - 1].close : b.open;
       var denom = prev || b.open;
-      var change = b.close - prev;
+      var change = round2(b.close - prev);
       var changeBp = denom ? Math.round(change * 10000 / denom) : 0;
       var amplitudeBp = denom ? Math.round((b.high - b.low) * 10000 / denom) : 0;
       var m7 = ma && ma.ma7 ? ma.ma7[i] : null;
@@ -467,9 +469,10 @@
       projected: raw.projected === true,
       includesPrologue: raw.includesPrologue === true,
       settledMonths: raw.settledMonths,
-      sourceNote: raw.sourceNote || '模拟行情 · 固定预热月 + 月线锚点投影',
-      badgeLabel: raw.badgeLabel || '模拟行情',
+      sourceNote: raw.sourceNote || (raw.engineMulti ? '' : '模拟行情 · 固定预热月 + 月线锚点投影'),
+      badgeLabel: raw.badgeLabel || (raw.engineMulti ? '' : '模拟行情'),
       engineV2: raw.engineV2 === true,
+      engineMulti: raw.engineMulti === true,
       signature: [
         asset.key, ui.period,
         typeof state.revision === 'number' ? state.revision : state.t,
@@ -554,7 +557,10 @@
 
   O.buildModel = function (state, ui) {
     var engineV2State = !!(SRC.isV2State && SRC.isV2State(state));
-    if (!state || (!engineV2State && (!state.metrics || !state.env))) throw new Error('overview: invalid state');
+    var engineMultiState = !!(SRC.isMultiState && SRC.isMultiState(state));
+    if (!state || (!engineV2State && !engineMultiState && (!state.metrics || !state.env))) {
+      throw new Error('overview: invalid state');
+    }
     var normalized = O.normalizeUi(ui, state);
     var asset = SRC.getAsset(state, normalized.selectedAsset);
     var selector = buildSelectorItems(state, normalized);

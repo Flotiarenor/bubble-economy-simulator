@@ -16,6 +16,7 @@ const copyTerminalRuntime = {
     // scripts. public/phase1/vendor holds the separate v4 build for phase1.html,
     // so copying the whole lib/ directory does not shadow it in dist.
     cpSync(resolve(root, 'lib'), resolve(root, 'dist/lib'), { recursive: true });
+    cpSync(resolve(root, 'img'), resolve(root, 'dist/img'), { recursive: true });
   },
 };
 

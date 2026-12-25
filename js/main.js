@@ -5,17 +5,21 @@
   var sim = G.sim;
   var S = G.state;
 
-  // ?engine=v2 previews the Phase 1 TypeScript engine through the same v2
-  // terminal. Default (no parameter) remains the accepted legacy path.
+  // Runtime mode selection:
+  // - Default on index.html (legacy scripts removed) is 'multi' (EngineMulti).
+  // - ?engine=v2 previews the frozen Phase 1 single-asset engine.
+  // - Legacy archived scripts stay runnable when explicitly loaded in tests.
   var engineV2ModeApi = G.engineV2Mode || null;
   var engineV2Mode = engineV2ModeApi
     ? engineV2ModeApi.setMode(engineV2ModeApi.detectFromLocation())
     : 'legacy';
   function isEngineV2() { return engineV2Mode === 'v2'; }
+  function isEngineMulti() { return engineV2Mode === 'multi'; }
   var engineV2CommandSeq = 0;
 
-  // The real game start from SPEC.md. The dev benchmark uses a separate clone.
-  var gameState = isEngineV2() ? engineV2ModeApi.createInitialState() : S.initState(B.defaultSeed);
+  var gameState = isEngineMulti()
+    ? engineV2ModeApi.createMultiInitialState()
+    : (isEngineV2() ? engineV2ModeApi.createInitialState() : S.initState(B.defaultSeed));
   var uiNotice = '';
   var activeView = 'overview';
   var overviewUi = G.overview.defaultUi(gameState);
@@ -736,14 +740,38 @@
       appRoot.innerHTML = G.render.app(gameState, uiNotice, activeView, overviewUi);
       var v2State = !!(G.overviewSource && typeof G.overviewSource.isV2State === 'function'
         && G.overviewSource.isV2State(gameState));
-      var terminal = activeView === 'overview' && (v2State
+      var multiState = !!(G.overviewSource && typeof G.overviewSource.isMultiState === 'function'
+        && G.overviewSource.isMultiState(gameState));
+      var terminal = activeView === 'overview' && ((v2State || multiState)
         ? !gameState.ended
         : (!gameState.over && !gameState.flags.interestShort));
+      var stockChartMode = activeView === 'stocks' && multiState && !gameState.ended
+        && overviewUi.stockSubtab !== 'company';
       appRoot.setAttribute('data-shell', terminal ? 'overview' : 'page');
       if (terminal) {
         var model = G.overview.buildModel(gameState, overviewUi);
         overviewUi = model.ui;
         applyOverviewChart(model);
+      } else if (stockChartMode) {
+        var stockKey = overviewUi.stockSelected;
+        var rt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+        if (rt) {
+          var v = rt.getView(gameState);
+          var hasKey = stockKey && v.markets.some(function (m) { return m.assetId === stockKey && m.listed !== false; });
+          if (!hasKey) {
+            var pref = v.markets.find(function (m) { return m.assetId === '8058' && m.listed !== false; })
+              || v.markets.find(function (m) { return m.listed !== false; });
+            stockKey = pref ? pref.assetId : null;
+          }
+          if (stockKey) {
+            overviewUi.stockSelected = stockKey;
+            var stockModel = G.overview.buildModel(gameState, Object.assign({}, overviewUi, {
+              selectedAsset: stockKey,
+              selectorTab: 'stocks'
+            }));
+            applyOverviewChart(stockModel);
+          }
+        }
       }
       restoreFocus(marker);
     } catch (error) {
@@ -817,7 +845,153 @@
     }
   }
 
+  function nextMultiCommandId() {
+    engineV2CommandSeq += 1;
+    return 'ui-multi-' + Date.now().toString(36) + '-' + engineV2CommandSeq;
+  }
+
+  // Multi-asset engine mutation path: ALL browser state changes go exclusively
+  // through EngineMulti.dispatch(state, command, expectedRevision).
+  function dispatchMultiCommand(commandBody) {
+    var rt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+    if (!rt) {
+      uiNotice = '多资产新引擎运行时未加载，无法执行操作。';
+      renderApp();
+      return false;
+    }
+    var command = Object.assign({}, commandBody, {
+      commandId: nextMultiCommandId(),
+      expectedRevision: gameState.revision
+    });
+    try {
+      var result = rt.dispatch(gameState, command, gameState.revision);
+      if (!result || !result.ok) {
+        uiNotice = G.engineV2Mode.formatError(result && result.error
+          ? result.error : { code: 'UNKNOWN', message: 'dispatch 返回了无效结果' });
+        if (result && result.state) gameState = result.state;
+        renderApp();
+        return false;
+      }
+      gameState = result.state;
+      uiNotice = '';
+      renderApp();
+      return true;
+    } catch (error) {
+      console.error(error);
+      uiNotice = '新引擎执行异常：' + (error && error.message ? error.message : error);
+      renderApp();
+      return false;
+    }
+  }
+
+  function wanInputToYen(id) {
+    var wan = readNumber(id);
+    if (!Number.isFinite(wan) || wan <= 0) return NaN;
+    return Math.round(wan * 10000);
+  }
+
+  function handleMultiAction(action) {
+    switch (action) {
+      case 'settleTurn':
+        dispatchMultiCommand({ type: 'AdvanceMonth' });
+        return;
+      case 'buyStock':
+        if (dispatchMultiCommand({
+          type: 'BuyAsset',
+          assetId: readValue('stock-ticker'),
+          qty: readNumber('stock-qty')
+        })) {
+          overviewUi.stockQty = 0;
+        }
+        return;
+      case 'sellStock':
+        if (dispatchMultiCommand({
+          type: 'SellAsset',
+          assetId: readValue('stock-ticker'),
+          qty: readNumber('stock-qty')
+        })) {
+          overviewUi.stockQty = 0;
+        }
+        return;
+      case 'buyLand':
+        dispatchMultiCommand({
+          type: 'BuyLand',
+          parcelId: readValue('land-buy-id')
+        });
+        return;
+      case 'sellLand':
+        dispatchMultiCommand({
+          type: 'SellLand',
+          parcelId: readValue('land-sell-id')
+        });
+        return;
+      case 'sellLandService':
+        dispatchMultiCommand({
+          type: 'ExecuteService',
+          productId: 'B-003',
+          parcelId: readValue('land-sell-id')
+        });
+        return;
+      case 'borrow':
+        dispatchMultiCommand({
+          type: 'Borrow',
+          productId: readValue('loan-product-id'),
+          amountYen: wanInputToYen('loan-borrow-amount')
+        });
+        return;
+      case 'repay':
+        dispatchMultiCommand({
+          type: 'Repay',
+          contractId: readValue('loan-repay-contract'),
+          amountYen: wanInputToYen('loan-repay-amount')
+        });
+        return;
+      case 'repayFull': {
+        var contractId = readValue('loan-repay-contract');
+        var rt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+        if (!rt || !contractId) {
+          uiNotice = '未选择可结清的合同。';
+          renderApp();
+          return;
+        }
+        var view = rt.getView(gameState);
+        var target = null;
+        for (var i = 0; i < view.contracts.length; i++) {
+          if (view.contracts[i].contractId === contractId) {
+            target = view.contracts[i];
+            break;
+          }
+        }
+        if (!target || target.status === 'closed') {
+          uiNotice = '所选合同不存在或已结清。';
+          renderApp();
+          return;
+        }
+        dispatchMultiCommand({
+          type: 'Repay',
+          contractId: contractId,
+          amountYen: target.principalYen + target.unpaidInterestYen
+        });
+        return;
+      }
+      case 'restart':
+        gameState = G.engineV2Mode.createMultiInitialState();
+        uiNotice = '';
+        activeView = 'overview';
+        overviewUi = G.overview.defaultUi(gameState);
+        renderApp();
+        return;
+      default:
+        uiNotice = '未知操作：' + action;
+        renderApp();
+    }
+  }
+
   function handleAction(action) {
+    if (isEngineMulti()) {
+      handleMultiAction(action);
+      return;
+    }
     if (isEngineV2()) {
       if (action === 'settleTurn') { settleEngineV2Month(); return; }
       if (action === 'restart') {
@@ -883,19 +1057,65 @@
     var model = G.overview.buildModel(gameState, overviewUi);
     overviewUi = model.ui;
     var list = appRoot.querySelector('[data-asset-list]');
-    if (list) list.innerHTML = G.render.overviewAssetRows(model.selector);
+    if (list) list.innerHTML = G.render.overviewAssetRows(model.selector, model.header && model.header.engineMulti === true);
     var box = appRoot.querySelector('.asset-search');
     if (box) box.classList.toggle('has-query', model.selector.hasQuery);
     var clear = appRoot.querySelector('.asset-search-clear');
     if (clear) clear.hidden = !model.selector.hasQuery;
   }
 
+  function updateStockOrderEstimate(qtyValue) {
+    var qty = Number(qtyValue);
+    var valid = Number.isInteger(qty) && qty > 0;
+    overviewUi.stockQty = valid ? qty : 0;
+    var multiRt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+    if (!multiRt || !isEngineMulti() || !appRoot) return;
+    var curStockId = readValue('stock-ticker') || overviewUi.stockSelected;
+    var v = multiRt.getView(gameState);
+    var mkt = v.markets.find(function (m) { return m.assetId === curStockId; });
+    if (!mkt) return;
+    var amountEl = appRoot.querySelector('[data-stock-est-amount]');
+    var taxEl = appRoot.querySelector('[data-stock-est-tax]');
+    if (amountEl) {
+      if (valid) {
+        var amountYen = qty * mkt.priceYen;
+        amountEl.textContent = G.overview.formatNumber(Math.round((amountYen / 10000) * 100) / 100) + ' 万元';
+      } else {
+        amountEl.textContent = '—';
+      }
+    }
+    if (taxEl) {
+      if (valid) {
+        var taxYen = Math.ceil(qty * mkt.priceYen * 0.01);
+        taxEl.textContent = '¥' + G.overview.formatNumber(taxYen);
+      } else {
+        taxEl.textContent = '—';
+      }
+    }
+  }
+
   function onAppInput(event) {
     var target = event.target;
-    if (!target || !target.matches || !target.matches('[data-asset-search]')) return;
-    if (!appRoot || !appRoot.contains(target)) return;
-    overviewUi.query = target.value;
-    refreshAssetList();
+    if (!target || !target.matches || !appRoot || !appRoot.contains(target)) return;
+    if (target.matches('[data-asset-search]')) {
+      overviewUi.query = target.value;
+      refreshAssetList();
+      return;
+    }
+    if (target.matches('#stock-qty')) {
+      updateStockOrderEstimate(target.value);
+      return;
+    }
+    if (target.matches('[data-stock-picker-search]')) {
+      overviewUi.stockPickerQuery = target.value;
+      var caretPos = target.selectionStart;
+      renderApp();
+      var nextInput = appRoot.querySelector('[data-stock-picker-search]');
+      if (nextInput) {
+        nextInput.focus();
+        try { nextInput.setSelectionRange(caretPos, caretPos); } catch (_) {}
+      }
+    }
   }
 
   function handleUiAction(target) {
@@ -903,6 +1123,71 @@
     if (!uiAction) return false;
     try {
       switch (uiAction) {
+        case 'toggle-stock-picker': {
+          overviewUi.stockPickerOpen = !overviewUi.stockPickerOpen;
+          if (!overviewUi.stockPickerOpen) overviewUi.stockPickerQuery = '';
+          renderApp();
+          if (overviewUi.stockPickerOpen && appRoot) {
+            var searchEl = appRoot.querySelector('[data-stock-picker-search]');
+            if (searchEl) searchEl.focus();
+          }
+          return true;
+        }
+        case 'set-stock-subtab': {
+          var subtab = target.getAttribute('data-subtab');
+          if (subtab !== 'price' && subtab !== 'company') return true;
+          overviewUi.stockSubtab = subtab;
+          overviewUi.stockPickerOpen = false;
+          renderApp();
+          return true;
+        }
+        case 'toggle-stock-fav': {
+          var favKey = target.getAttribute('data-asset-key');
+          if (!favKey) return true;
+          if (!overviewUi.stockFavorites) overviewUi.stockFavorites = {};
+          overviewUi.stockFavorites[favKey] = !overviewUi.stockFavorites[favKey];
+          renderApp();
+          return true;
+        }
+        case 'select-stock': {
+          var stockId = target.getAttribute('data-asset-key');
+          if (!stockId) return true;
+          overviewUi.stockSelected = stockId;
+          overviewUi.stockQty = 0;
+          overviewUi.stockPickerOpen = false;
+          overviewUi.stockPickerQuery = '';
+          uiNotice = '';
+          renderApp();
+          return true;
+        }
+        case 'set-stock-side': {
+          var side = target.getAttribute('data-side');
+          if (side !== 'buy' && side !== 'sell') return true;
+          overviewUi.stockSide = side;
+          overviewUi.stockQty = 0;
+          uiNotice = '';
+          renderApp();
+          return true;
+        }
+        case 'set-stock-pct': {
+          var pctVal = Number(target.getAttribute('data-pct'));
+          if (!Number.isFinite(pctVal) || pctVal <= 0 || pctVal > 100) return true;
+          var multiRtPct = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+          if (!multiRtPct || !isEngineMulti()) return true;
+          var pctView = multiRtPct.getView(gameState);
+          var curStockId = readValue('stock-ticker') || overviewUi.stockSelected;
+          var curMkt = pctView.markets.find(function (m) { return m.assetId === curStockId; });
+          var curPos = pctView.positions.find(function (p) { return p.assetId === curStockId; });
+          if (!curMkt || !curPos) return true;
+          var curSide = overviewUi.stockSide === 'sell' ? 'sell' : 'buy';
+          var maxQty = curSide === 'buy'
+            ? (curMkt.priceYen > 0 ? Math.floor(pctView.cashYen / curMkt.priceYen) : 0)
+            : curPos.qty;
+          var computed = Math.floor((maxQty * pctVal) / 100);
+          overviewUi.stockQty = computed;
+          renderApp();
+          return true;
+        }
         case 'select-asset': {
           var key = target.getAttribute('data-asset-key');
           var group = G.overview.groupOf(gameState, key);
@@ -971,6 +1256,13 @@
           renderApp();
           return true;
         case 'mark-news':
+          if (isEngineMulti()) {
+            dispatchMultiCommand({
+              type: 'MarkNewsRead',
+              newsId: target.getAttribute('data-news-id')
+            });
+            return true;
+          }
           if (isEngineV2()) {
             uiNotice = '新引擎预览的消息是只读引擎事件，已读状态不可更改。';
             renderApp();
@@ -979,6 +1271,18 @@
           applyResult(G.actions.markNewsRead(gameState, target.getAttribute('data-news-id')));
           return true;
         case 'mark-all-news':
+          if (isEngineMulti()) {
+            var multiRt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+            if (multiRt) {
+              var newsList = multiRt.getView(gameState).news || [];
+              for (var ni = 0; ni < newsList.length; ni++) {
+                if (!newsList[ni].read) {
+                  if (!dispatchMultiCommand({ type: 'MarkNewsRead', newsId: newsList[ni].id })) break;
+                }
+              }
+            }
+            return true;
+          }
           if (isEngineV2()) {
             uiNotice = '新引擎预览的消息是只读引擎事件，已读状态不可更改。';
             renderApp();
@@ -1000,7 +1304,14 @@
     var target = event.target && event.target.closest
       ? event.target.closest('[data-action],[data-tab],[data-ui-action]')
       : null;
-    if (!target || !appRoot.contains(target)) return;
+    if (!target || !appRoot.contains(target)) {
+      if (overviewUi.stockPickerOpen && !(event.target && event.target.closest && event.target.closest('[data-stock-picker-popover]'))) {
+        overviewUi.stockPickerOpen = false;
+        overviewUi.stockPickerQuery = '';
+        renderApp();
+      }
+      return;
+    }
 
     var tab = target.getAttribute('data-tab');
     if (tab) {

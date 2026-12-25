@@ -1,26 +1,52 @@
 source_file,dataset,raw_kind,canonical_output,status,notes
-res/5401历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=5401
-res/6752历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6752
-res/6758历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6758
-res/7203历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7203
-res/7267历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7267
-res/7751历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7751
-res/8001历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8001
-res/8031历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8031
-res/8058历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8058
-res/8802历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8802
-res/8830历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8830
-res/三菱地产.csv,equities,daily_ohlcv_alias,equities/ohlcv_daily.csv,duplicate_alias,asset_id=8802; identical SHA-256 to 8802历史数据.csv
-res/三菱电机.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6503
-res/三菱汽车.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7211
-res/三菱重工.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7011
-res/archive.zip,commodities,world_bank_zip,commodities/*.csv,used,commodities.csv:9718; indices_monthly.csv:74488; prices_monthly.csv:3516794
-res/EXJPUS.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=EXJPUS
-res/INTDSRJPM193N.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=INTDSRJPM193N
-res/jgbcme_all.csv,macro,jgb_daily_yield_curve,macro/jgb_yield_curve_daily.csv,used,tenors=1|2|3|4|5|6|7|8|9|10|15|20|25|30|40; missing_cells=35783
-res/JPNCPALTT01IXNBM.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=JPNCPALTT01IXNBM
-res/JPNRGDPR.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=JPNRGDPR
-res/LRUNTTTTJPM156S.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=LRUNTTTTJPM156S
-res/MYAGM2JPM189S.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=MYAGM2JPM189S
-res/NIKKEI225.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=NIKKEI225
-res/QJPN628BIS.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=QJPN628BIS
+res/1801历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=1801
+res/1802历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=1802
+res/1812历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=1812
+res/6501历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6501
+res/6701历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6701
+res/7201历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7201
+res/8604历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8604
+res/9501历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=9501
+res/9502历史数据 (1).csv,equities,daily_ohlcv_alias,equities/ohlcv_daily.csv,duplicate_alias,asset_id=9502; identical SHA-256 to 9502历史数据.csv
+res/9502历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=9502
+res/9503历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=9503
+res/白银期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=SI
+res/黄金期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=GC
+res/美国11号糖期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=SB
+res/美国大豆期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=ZS
+res/日经225指数历史数据.csv,macro,nikkei225_secondary,macro/observations.csv,superseded,superseded by FRED NIKKEI225 which covers full 1984 prologue
+res/天然气期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=NG
+res/铜期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=HG
+res/已处理/5401历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=5401
+res/已处理/6752历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6752
+res/已处理/6758历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6758
+res/已处理/7203历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7203
+res/已处理/7267历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7267
+res/已处理/7751历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7751
+res/已处理/8001历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8001
+res/已处理/8031历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8031
+res/已处理/8058历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8058
+res/已处理/8802历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8802
+res/已处理/8830历史数据.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=8830
+res/已处理/三菱地产.csv,equities,daily_ohlcv_alias,equities/ohlcv_daily.csv,duplicate_alias,asset_id=8802; identical SHA-256 to 8802历史数据.csv
+res/已处理/三菱电机.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=6503
+res/已处理/三菱汽车.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7211
+res/已处理/三菱重工.csv,equities,daily_ohlcv,equities/ohlcv_daily.csv,used,asset_id=7011
+res/已处理/archive.zip,commodities,world_bank_zip,commodities/*.csv,used,commodities.csv:9718; indices_monthly.csv:74488; prices_monthly.csv:3516794
+res/已处理/EXJPUS.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=EXJPUS
+res/已处理/INTDSRJPM193N.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=INTDSRJPM193N
+res/已处理/jgbcme_all.csv,macro,jgb_daily_yield_curve,macro/jgb_yield_curve_daily.csv,used,tenors=1|2|3|4|5|6|7|8|9|10|15|20|25|30|40; missing_cells=35783
+res/已处理/JPNCPALTT01IXNBM.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=JPNCPALTT01IXNBM
+res/已处理/JPNRGDPR.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=JPNRGDPR
+res/已处理/LRUNTTTTJPM156S.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=LRUNTTTTJPM156S
+res/已处理/MYAGM2JPM189S.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=MYAGM2JPM189S
+res/已处理/NIKKEI225.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=NIKKEI225
+res/已处理/QJPN628BIS.csv,macro,fred_series,macro/observations.csv;macro/series.csv,used,series_id=QJPN628BIS
+res/EUR_JPY历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=EURJPY
+res/EUR_USD历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=EURUSD
+res/GBP_USD历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=GBPUSD
+res/JPY_GBP历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=JPYGBP
+res/map,map,osm_xml_raw,,deferred,OpenHistoricalMap raw OSM XML for offline PNG map rendering
+res/RBOB汽油期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=RB
+res/USD_JPY历史数据.csv,fx,daily_ohlc,fx/ohlcv_daily.csv,used,pair_id=USDJPY
+res/WTI原油期货历史数据.csv,futures,daily_ohlcv,futures/ohlcv_daily.csv,used,contract_id=CL

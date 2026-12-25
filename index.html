@@ -14,22 +14,20 @@
   </main>
   <noscript><p class="status">需要启用 JavaScript 才能运行游戏。</p></noscript>
 
-  <!-- 主页面暂由已验收的 v2 终端原型提供显示层；新引擎控制台在 phase1.html。 -->
-  <!-- 传统 script，按序加载；file:// 下禁止 ES module / CDN。 -->
+  <!-- 主页面默认由多资产 TypeScript 核心（src/engine/multi -> window.EngineMulti）驱动；
+       旧原型引擎脚本已退役不再加载，保留于归档测试；?engine=v2 仍可预览冻结的 Phase 1 单资产核；
+       独立开发联调台在 phase1.html。 -->
   <!-- TradingView Lightweight Charts v5.4.0 (local standalone; Apache-2.0, see lib/lightweight-charts.LICENSE). -->
   <script src="lib/lightweight-charts.standalone.production.js"></script>
   <script src="lib/panzoom.min.js"></script>
-  <!-- 新引擎浏览器运行时（src/bridge/browser.ts -> public/engine-v2/runtime.js）+ 总览 v2 provider。默认 legacy；?engine=v2 启用预览。 -->
-  <script src="engine-v2/runtime.js"></script>
+  <!-- 新引擎浏览器运行时（src/bridge/browser.ts -> js/engine-runtime.js，支持直接双击 file:// 打开）+ 宏观展示包与多资产只读适配器。 -->
+  <script src="js/engine-runtime.js"></script>
+  <script src="js/overviewMacroData.js"></script>
+  <script src="js/overviewHistoryData.js"></script>
+  <script src="js/companyProfiles.js"></script>
   <script src="js/engineV2Mode.js"></script>
+  <script src="js/overviewMultiSource.js"></script>
   <script src="js/overviewV2Source.js"></script>
-  <script src="js/balance.js"></script>
-  <script src="js/assets.js"></script>
-  <script src="js/state.js"></script>
-  <script src="js/simulate.js"></script>
-  <script src="js/actions.js"></script>
-  <script src="js/marketFixedData.js"></script>
-  <script src="js/marketData.js"></script>
   <script src="js/overviewSource.js"></script>
   <script src="js/overview.js"></script>
   <script src="js/render.js"></script>

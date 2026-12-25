@@ -477,6 +477,7 @@ export function executeAssetOrder(
   assetId: string,
   side: 'buy' | 'sell',
   qty: number,
+  options: { extraFeeBp?: number; forced?: boolean } = {},
 ): MultiLadderTradeResult {
   const asset = scenarioAndAsset(state, assetId);
   if (!Number.isSafeInteger(qty) || qty <= 0) throw new RuleError('INVALID_QUANTITY', 'qty must be a positive safe integer');
@@ -551,7 +552,9 @@ export function executeAssetOrder(
   } else {
     commissionYen = mulDivCeilUnsigned(grossYen, fees.sellCommissionBp, BP, 'sell commission');
     taxYen = mulDivCeilUnsigned(grossYen, fees.sellTaxBp, BP, 'sell tax');
-    const charges = safeAdd(commissionYen, taxYen, 'sale charges');
+    const extraFeeBp = options.extraFeeBp ?? 0;
+    const extraFeeYen = extraFeeBp > 0 ? mulDivCeilUnsigned(grossYen, extraFeeBp, BP, 'forced sale fee') : 0;
+    const charges = safeAdd(safeAdd(commissionYen, taxYen, 'sale charges'), extraFeeYen, 'sale total charges');
     netCashYen = Math.max(0, grossYen - charges);
     const cashAfter = safeAdd(state.cashYen, netCashYen, 'cash after sale');
     checkMoney(state, cashAfter);
@@ -582,6 +585,7 @@ export function executeAssetOrder(
       taxYen,
       netCashYen,
       realizedPnlYen,
+      forced: Boolean(options.forced),
     },
   };
   return {

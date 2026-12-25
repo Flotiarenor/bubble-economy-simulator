@@ -36,7 +36,10 @@
   }
 
   function pct(valueBp) {
-    return esc(sim.formatBpPercent(valueBp));
+    if (sim && typeof sim.formatBpPercent === 'function') {
+      return esc(sim.formatBpPercent(valueBp));
+    }
+    return esc(O.formatBpPercent(valueBp, 2));
   }
 
   function roundOf(state) {
@@ -76,6 +79,7 @@
     var round = header.round;
     var status = header.status;
     var engineV2 = header.engineV2 === true;
+    var engineMulti = header.engineMulti === true;
     var nav = '';
     if (interactive !== false) {
       var items = '';
@@ -344,12 +348,21 @@
       + '</div></div></div>';
   }
 
-  function renderAssetRow(item) {
+  function companyLogoUrl(code) {
+    if (typeof code !== 'string') return null;
+    return /^\d{4}$/.test(code) ? ('img/icons/companies/' + code + '.svg') : null;
+  }
+
+  function renderAssetRow(item, hideEmptyLogoSlot) {
+    var logoUrl = item ? companyLogoUrl(item.key) : null;
+    var logoHtml = logoUrl
+      ? '<span class="asset-logo-slot has-logo" aria-hidden="true"><img class="asset-logo-img" src="' + esc(logoUrl) + '" alt="" loading="lazy"></span>'
+      : (hideEmptyLogoSlot ? '' : '<span class="asset-logo-slot" aria-hidden="true"></span>');
     return '<button type="button" class="asset-row' + (item.selected ? ' is-selected' : '')
       + '" data-ui-action="select-asset" data-asset-key="' + esc(item.key) + '"'
       + ' title="' + esc(item.name + ' · ' + item.sector) + '"'
       + ' aria-pressed="' + (item.selected ? 'true' : 'false') + '">'
-      + '<span class="asset-main"><span class="asset-logo-slot" aria-hidden="true"></span>'
+      + '<span class="asset-main">' + logoHtml
       + '<span class="asset-copy"><span class="asset-name">' + esc(item.name) + '</span>'
       + '<span class="asset-code">' + esc(item.code) + '</span></span></span>'
       + '<span class="asset-price">' + esc(O.formatNumber(item.price)) + '</span>'
@@ -359,9 +372,16 @@
 
   function renderAssetAvatar(asset, sizeClass) {
     var tone = esc(asset.sectorTone || 'neutral');
+    var logoUrl = asset && asset.kind === 'stock' ? companyLogoUrl(asset.key || asset.ticker || asset.code) : null;
+    if (logoUrl) {
+      var logoCls = 'asset-avatar is-stock has-logo tone-' + tone + (sizeClass ? ' ' + sizeClass : '');
+      return '<span class="' + logoCls + '" aria-hidden="true">'
+        + '<img class="asset-logo-img" src="' + esc(logoUrl) + '" alt="" loading="lazy">'
+        + '</span>';
+    }
     var cls = 'asset-avatar is-' + esc(asset.kind || asset.avatar || 'stock') + ' tone-' + tone
       + (sizeClass ? ' ' + sizeClass : '');
-    if (asset.kind === 'stock') {
+    if (asset.kind === 'stock' || asset.kind === 'commodity' || asset.kind === 'fx' || asset.kind === 'credit') {
       return '<span class="' + cls + '" aria-hidden="true"><span class="avatar-letter">'
         + esc(asset.ticker || asset.code) + '</span></span>';
     }
@@ -431,7 +451,7 @@
       + legendItem('成交额', O.formatCompact(record.turnover), volumeTone, O.formatNumber(record.turnover)));
   };
 
-  R.overviewAssetRows = function (selector) {
+  R.overviewAssetRows = function (selector, hideEmptyLogoSlot) {
     if (selector.empty) {
       return '<div class="asset-empty" role="status"><span class="asset-empty-mark" aria-hidden="true">'
         + '<svg viewBox="0 0 24 24" width="22" height="22" fill="none">'
@@ -441,7 +461,7 @@
         + '<small>试试代码、名称，或清空筛选</small></div>';
     }
     var html = '';
-    for (var i = 0; i < selector.items.length; i++) html += renderAssetRow(selector.items[i]);
+    for (var i = 0; i < selector.items.length; i++) html += renderAssetRow(selector.items[i], hideEmptyLogoSlot);
     return html;
   };
 
@@ -495,7 +515,7 @@
         + ' aria-pressed="' + (selectorTab.active ? 'true' : 'false') + '">'
         + esc(selectorTab.label) + '</button>';
     }
-    var assetRows = R.overviewAssetRows(model.selector);
+    var assetRows = R.overviewAssetRows(model.selector, header.engineMulti === true);
     var selectorColumns = '';
     for (i = 0; i < model.selector.columns.length; i++) {
       var column = model.selector.columns[i];
@@ -613,20 +633,61 @@
       + '<span class="panel-tag">' + esc(header.actName.replace(/^Act\s*\d+\s*·\s*/, '')) + '</span></div>'
       + '<div class="economy-groups">' + economyGroups + '</div></section>';
 
+    var chartHeaderHtml = '';
+    if (chart.engineMulti) {
+      var latestRec = chart.latest || null;
+      var volRec = latestRec && latestRec.volume > 0
+        ? latestRec
+        : (chart.records && chart.records.length > 1 ? chart.records[chart.records.length - 2] : null);
+      var ovChangeAmount = assetHeader.monthChange.amount == null ? '' : O.formatSignedNumber(assetHeader.monthChange.amount);
+      var ovTone = toneClass(assetHeader.monthChange.tone);
+      var ovTitle = asset.kind === 'stock' ? asset.code : asset.name;
+      var ovSub = asset.kind === 'stock'
+        ? (asset.name + (asset.sector ? ' · ' + asset.sector : ''))
+        : (codeLabel + (asset.sector ? ' · ' + asset.sector : ''));
+      var ovPricePrefix = asset.kind === 'stock' ? '¥' : '';
+      chartHeaderHtml = '<header class="bn-stock-topbar is-overview">'
+        + '<div class="bn-stock-identity">'
+        + '<div class="bn-stock-avatar">' + renderAssetAvatar(asset, 'is-circle') + '</div>'
+        + '<div class="bn-overview-title">'
+        + '<h2 id="overview-chart-title">' + esc(ovTitle) + '</h2>'
+        + '<span class="bn-stock-name-sub">' + esc(ovSub) + '</span>'
+        + '</div></div>'
+        + '<div class="bn-stock-price-block">'
+        + '<div class="bn-price-line"><strong>' + ovPricePrefix + esc(O.formatNumber(assetHeader.value)) + '</strong>'
+        + '<span class="bn-price-change ' + ovTone + '">'
+        + (ovChangeAmount ? esc(ovChangeAmount) + ' ' : '') + quoteChange + '</span></div>'
+        + '<div class="bn-price-meta">' + esc(assetHeader.unit) + ' · ' + esc(header.monthLabel) + '</div>'
+        + '</div>'
+        + '<div class="bn-stock-metrics" aria-label="关键行情指标">'
+        + '<div><span>最高</span><strong>' + (latestRec ? ovPricePrefix + esc(O.formatNumber(latestRec.high)) : '—') + '</strong></div>'
+        + '<div><span>最低</span><strong>' + (latestRec ? ovPricePrefix + esc(O.formatNumber(latestRec.low)) : '—') + '</strong></div>'
+        + '<div><span>开盘</span><strong>' + (latestRec ? ovPricePrefix + esc(O.formatNumber(latestRec.open)) : '—') + '</strong></div>'
+        + '<div><span>成交量</span><strong>' + (volRec && volRec.volume > 0 ? esc(O.formatCompact(volRec.volume)) : '—') + '</strong></div>'
+        + '<div><span>成交额</span><strong>' + (volRec && volRec.turnover > 0 ? esc(O.formatCompact(volRec.turnover)) : '—') + '</strong></div>'
+        + '</div>'
+        + '</header>';
+    } else {
+      chartHeaderHtml = '<header class="asset-head">'
+        + '<div class="asset-head-main">' + renderAssetAvatar(asset, 'is-large')
+        + '<div class="asset-title-block"><div class="asset-code-line"><span>' + esc(codeLabel) + '</span>'
+        + '<em>' + esc(asset.sector) + '</em></div>'
+        + '<h2 id="overview-chart-title">' + esc(asset.name) + '</h2>'
+        + '<p class="asset-subtitle">' + esc(headSubtitle) + '</p></div></div>'
+        + '<div class="asset-head-quote"><div class="asset-price-line"><strong>' + esc(O.formatNumber(assetHeader.value)) + '</strong>'
+        + '<span class="quote-unit">' + esc(assetHeader.unit) + '</span></div>'
+        + '<div class="asset-head-change"><span class="quote-change ' + toneClass(assetHeader.monthChange.tone) + '">' + quoteChange + '</span>'
+        + '<span class="quote-caption">' + esc(assetHeader.monthLabel) + '涨跌</span></div></div></header>'
+        + '<div class="asset-stat-strip" aria-label="本月行情统计">' + assetStats + '</div>';
+    }
+
     var chartHtml = '<section class="terminal-panel chart-panel" aria-labelledby="overview-chart-title">'
-      + '<header class="asset-head">'
-      + '<div class="asset-head-main">' + renderAssetAvatar(asset, 'is-large')
-      + '<div class="asset-title-block"><div class="asset-code-line"><span>' + esc(codeLabel) + '</span>'
-      + '<em>' + esc(asset.sector) + '</em></div>'
-      + '<h2 id="overview-chart-title">' + esc(asset.name) + '</h2>'
-      + '<p class="asset-subtitle">' + esc(headSubtitle) + '</p></div></div>'
-      + '<div class="asset-head-quote"><div class="asset-price-line"><strong>' + esc(O.formatNumber(assetHeader.value)) + '</strong>'
-      + '<span class="quote-unit">' + esc(assetHeader.unit) + '</span></div>'
-      + '<div class="asset-head-change"><span class="quote-change ' + toneClass(assetHeader.monthChange.tone) + '">' + quoteChange + '</span>'
-      + '<span class="quote-caption">' + esc(assetHeader.monthLabel) + '涨跌</span></div></div></header>'
-      + '<div class="asset-stat-strip" aria-label="本月行情统计">' + assetStats + '</div>'
+      + chartHeaderHtml
       + '<div class="chart-toolbar"><div class="period-tabs" role="group" aria-label="时间周期">' + periodButtons + '</div>'
-      + '<span class="sim-badge" title="' + esc(chart.engineV2 ? chart.sourceNote : '固定预热月与月度锚点的展示投影，不参与成交、估值、追保或存档') + '"><i aria-hidden="true"></i>' + esc(chart.badgeLabel || '模拟行情') + '</span></div>'
+      + (chart.engineMulti
+        ? ''
+        : '<span class="sim-badge" title="' + esc(chart.engineV2 ? chart.sourceNote : '固定预热月与月度锚点的展示投影，不参与成交、估值、追保或存档') + '"><i aria-hidden="true"></i>' + esc(chart.badgeLabel || '模拟行情') + '</span>')
+      + '</div>'
       + '<div class="chart-legend" data-chart-legend aria-label="行情读数">' + legendHtml + '</div>'
       + '<div class="chart-stage' + (chart.empty ? ' is-empty' : '') + '">'
       + '<div id="overview-chart-slot" class="chart-slot"></div>'
@@ -637,9 +698,11 @@
       + '<div class="axis-tag axis-price-tag chart-price-tag is-flat" data-axis-price data-chart-price-label hidden></div>'
       + '<div class="axis-tag chart-volume-tag is-flat" data-chart-volume-label hidden></div>'
       + chartEmpty + '</div>'
-      + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(asset.name) + ' · ' + esc(chart.periodLabel) + ' · ' + (chart.engineV2 ? '引擎结算价月线' : '月线锚定') + '</span>'
+      + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(asset.name) + ' · ' + esc(chart.periodLabel)
+      + (chart.engineMulti ? '' : (' · ' + (chart.engineV2 ? '引擎结算价月线' : '月线锚定')))
+      + '</span>'
       + '<span>' + esc(chart.count + ' 根行情') + '</span></footer>'
-      + (chart.engineV2 ? '<p class="engine-source-note" data-engine-source-note>' + esc(chart.sourceNote) + '</p>' : '')
+      + (chart.engineV2 && !chart.engineMulti && chart.sourceNote ? '<p class="engine-source-note" data-engine-source-note>' + esc(chart.sourceNote) + '</p>' : '')
       + '</section>';
 
     var selectorHtml = '<section class="terminal-panel selector-panel" aria-labelledby="overview-selector-title">'
@@ -744,6 +807,572 @@
       && G.overviewSource.isV2State(state));
   }
 
+  function isEngineMultiState(state) {
+    return !!(G.overviewSource && typeof G.overviewSource.isMultiState === 'function'
+      && G.overviewSource.isMultiState(state));
+  }
+
+  function multiWan(yen) {
+    return O.formatNumber(Math.round((yen / 10000) * 100) / 100);
+  }
+
+  function poolLabel(poolId) {
+    if (poolId === 'stock') return '股票抵押池';
+    if (poolId === 'land') return '土地抵押池';
+    return '无抵押授信';
+  }
+
+  function contractStatusLabel(status) {
+    if (status === 'active') return '正常';
+    if (status === 'delinquent') return '逾期';
+    if (status === 'defaulted') return '违约';
+    if (status === 'closed') return '已结清';
+    return status;
+  }
+
+  function renderMultiAssets(state) {
+    var view = window.EngineMulti.getView(state);
+    var account = G.overviewSource.getAccount(state);
+    var stockRows = '';
+    for (var i = 0; i < view.positions.length; i++) {
+      var pos = view.positions[i];
+      if (pos.qty <= 0) continue;
+      stockRows += '<tr>'
+        + '<td>' + esc(pos.assetId) + '</td>'
+        + '<td>' + esc(pos.name) + '</td>'
+        + '<td class="numeric">' + num(pos.qty) + '</td>'
+        + '<td class="numeric">' + num(pos.priceYen) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(pos.marketValueYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(pos.unrealizedPnlYen)) + '</td>'
+        + '</tr>';
+    }
+    if (!stockRows) {
+      stockRows = '<tr><td colspan="6">当前无股票持仓。</td></tr>';
+    }
+
+    var landRows = '';
+    for (var j = 0; j < view.land.length; j++) {
+      var parcel = view.land[j];
+      if (!parcel.owned) continue;
+      landRows += '<tr>'
+        + '<td>' + esc(parcel.parcelId) + '</td>'
+        + '<td>' + esc(parcel.name) + '</td>'
+        + '<td>' + esc(parcel.kind) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(parcel.costYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(parcel.marketValueYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(parcel.unrealizedPnlYen)) + '</td>'
+        + '</tr>';
+    }
+    if (!landRows) {
+      landRows = '<tr><td colspan="6">当前未持有地块。</td></tr>';
+    }
+
+    return '<section class="panel assets-panel" data-multi-route="assets" aria-labelledby="asset-route-title">'
+      + '<span class="panel-kicker">PORTFOLIO · ENGINE MULTI</span>'
+      + '<h2 id="asset-route-title">我的资产</h2>'
+      + '<p class="hint">所有资产市值、抵押能力与净资产均按当前游戏市价实时派生。</p>'
+      + '<div class="stat-grid">'
+      + stat('净资产（万元）', esc(O.formatNumber(account.equity)), '', account.equity <= 0 ? 'is-negative' : '')
+      + stat('现金（万元）', esc(O.formatNumber(account.cash)), '现金永不为负')
+      + stat('股票市值（万元）', esc(O.formatNumber(account.stockValue)))
+      + stat('地产市值（万元）', esc(O.formatNumber(account.landValue)))
+      + stat('总债务（万元）', esc(O.formatNumber(account.debt)), '未付利息 ' + esc(O.formatNumber(account.unpaidInterest)) + ' 万')
+      + stat('三池可借合计（万元）', esc(O.formatNumber(account.availableBorrow)))
+      + '</div>'
+      + '<h3>股票持仓</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>代码</th><th>名称</th><th class="numeric">股数</th><th class="numeric">现价(日元)</th><th class="numeric">市值(万)</th><th class="numeric">浮盈(万)</th></tr></thead>'
+      + '<tbody>' + stockRows + '</tbody></table>'
+      + '<h3>持有地块</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>编号</th><th>名称</th><th>类型</th><th class="numeric">成本(万)</th><th class="numeric">市价(万)</th><th class="numeric">浮盈(万)</th></tr></thead>'
+      + '<tbody>' + landRows + '</tbody></table>'
+      + '<div class="route-actions">'
+      + '<button type="button" class="primary" data-tab="stocks">前往股票交易</button>'
+      + '<button type="button" data-tab="land">前往地产交易</button>'
+      + '<button type="button" data-tab="loans">前往贷款台账</button>'
+      + '<button type="button" data-tab="overview">返回总览</button>'
+      + '</div></section>';
+  }
+
+  function resolveMultiStockKey(view, ui) {
+    var listed = [];
+    for (var i = 0; i < view.markets.length; i++) {
+      if (view.markets[i].listed !== false) listed.push(view.markets[i]);
+    }
+    if (!listed.length) return null;
+    var wanted = ui && ui.stockSelected ? ui.stockSelected : (ui && ui.selectedAsset ? ui.selectedAsset : '');
+    for (var j = 0; j < listed.length; j++) {
+      if (listed[j].assetId === wanted) return wanted;
+    }
+    // Prefer 8058 (Mitsubishi Corp) as familiar opening stock when available
+    for (var k = 0; k < listed.length; k++) {
+      if (listed[k].assetId === '8058') return '8058';
+    }
+    return listed[0].assetId;
+  }
+
+  function renderMultiStockCompanyTab(selectedMkt) {
+    var profile = G.companyProfiles && typeof G.companyProfiles.get === 'function'
+      ? G.companyProfiles.get(selectedMkt.assetId)
+      : null;
+    if (!profile) {
+      return '<section class="terminal-panel company-card">'
+        + '<div class="panel-heading"><div><span class="panel-kicker">COMPANY OVERVIEW</span><h3>公司总览</h3></div></div>'
+        + '<p class="company-summary">' + esc(selectedMkt.name) + '（' + esc(selectedMkt.ticker) + '）为本局已上市股票标的。</p>'
+        + '</section>';
+    }
+
+    var segmentsHtml = '';
+    for (var i = 0; i < profile.segments.length; i++) {
+      segmentsHtml += '<li class="company-segment-item">' + esc(profile.segments[i]) + '</li>';
+    }
+
+    var shareholdersHtml = '';
+    var maxPct = 0;
+    for (var j = 0; j < profile.shareholders.length; j++) {
+      if (profile.shareholders[j].pct > maxPct) maxPct = profile.shareholders[j].pct;
+    }
+    var scaleBase = Math.max(maxPct, 10);
+    for (var k = 0; k < profile.shareholders.length; k++) {
+      var sh = profile.shareholders[k];
+      var barWidth = Math.max(8, Math.min(100, Math.round((sh.pct / scaleBase) * 100)));
+      shareholdersHtml += '<div class="shareholder-row">'
+        + '<div class="shareholder-meta">'
+        + '<span class="shareholder-name">' + esc(sh.name) + '</span>'
+        + '<span class="shareholder-role">' + esc(sh.role) + '</span>'
+        + '<strong class="shareholder-pct">' + esc(sh.pct.toFixed(1)) + '%</strong>'
+        + '</div>'
+        + '<div class="shareholder-track" aria-hidden="true"><i style="width:' + barWidth + '%"></i></div>'
+        + '</div>';
+    }
+
+    return '<section class="terminal-panel company-card" data-stock-subtab-panel="company">'
+      + '<div class="panel-heading"><div><span class="panel-kicker">COMPANY OVERVIEW</span>'
+      + '<h3>' + esc(profile.fullName) + '</h3></div>'
+      + '<span class="panel-tag">' + esc(profile.enName) + '</span></div>'
+      + '<div class="company-facts">'
+      + '<div><span>东证代码</span><strong>' + esc(selectedMkt.ticker) + '</strong></div>'
+      + '<div><span>所属行业</span><strong>' + esc(selectedMkt.sector || '上市企业') + '</strong></div>'
+      + '<div><span>成立年份</span><strong>' + esc(profile.founded) + '</strong></div>'
+      + '<div><span>总部所在地</span><strong>' + esc(profile.hq) + '</strong></div>'
+      + '<div><span>财阀 / 金融系列</span><strong>' + esc(profile.keiretsu) + '</strong></div>'
+      + '</div>'
+      + '<div class="company-section">'
+      + '<h4>公司介绍</h4>'
+      + '<p class="company-summary">' + esc(profile.summary) + '</p>'
+      + '</div>'
+      + '<div class="company-section">'
+      + '<h4>核心业务板块</h4>'
+      + '<ul class="company-segments">' + segmentsHtml + '</ul>'
+      + '</div>'
+      + '</section>'
+      + '<section class="terminal-panel company-card">'
+      + '<div class="panel-heading"><div><span class="panel-kicker">SHAREHOLDERS</span>'
+      + '<h3>股东总览（主要机构与交叉持股）</h3></div>'
+      + '<span class="panel-tag">前五大股东</span></div>'
+      + '<div class="shareholder-list">' + shareholdersHtml + '</div>'
+      + '</section>';
+  }
+
+  function renderMultiStocks(state, ui) {
+    var view = window.EngineMulti.getView(state);
+    var account = G.overviewSource.getAccount(state);
+    var stockPool = view.pools.stock;
+    var selectedKey = resolveMultiStockKey(view, ui);
+    var side = ui && ui.stockSide === 'sell' ? 'sell' : 'buy';
+    var subtab = ui && ui.stockSubtab === 'company' ? 'company' : 'price';
+    var pickerOpen = !!(ui && ui.stockPickerOpen);
+    var pickerQuery = ui && typeof ui.stockPickerQuery === 'string' ? ui.stockPickerQuery : '';
+    var queryLower = pickerQuery.trim().toLowerCase();
+    var presetQty = ui && typeof ui.stockQty === 'number' && ui.stockQty > 0 ? ui.stockQty : '';
+    var favMap = ui && ui.stockFavorites ? ui.stockFavorites : {};
+
+    var selectedMkt = null;
+    var selectedPos = null;
+    var pickerItemsHtml = '';
+
+    for (var i = 0; i < view.markets.length; i++) {
+      var mkt = view.markets[i];
+      var pos = view.positions[i];
+      if (mkt.listed === false) continue;
+      if (mkt.assetId === selectedKey) {
+        selectedMkt = mkt;
+        selectedPos = pos;
+      }
+      if (queryLower) {
+        var hay = (mkt.assetId + ' ' + mkt.ticker + ' ' + mkt.name + ' ' + (mkt.sector || '')).toLowerCase();
+        if (hay.indexOf(queryLower) < 0) continue;
+      }
+      var itemSummary = G.overviewSource.getAssetSummary(state, mkt.assetId);
+      var itemChBp = itemSummary && itemSummary.month ? itemSummary.month.changeBp : 0;
+      var itemTone = toneClass(O.bpTone(itemChBp));
+      var isSel = mkt.assetId === selectedKey;
+      var pickerLogo = companyLogoUrl(mkt.assetId);
+      pickerItemsHtml += '<button type="button" class="stock-picker-item' + (isSel ? ' is-selected' : '') + '"'
+        + ' data-ui-action="select-stock" data-asset-key="' + esc(mkt.assetId) + '">'
+        + '<span class="picker-item-left-wrap">'
+        + (pickerLogo ? '<span class="picker-item-logo"><img class="asset-logo-img" src="' + esc(pickerLogo) + '" alt="" loading="lazy"></span>' : '')
+        + '<span class="picker-item-left">'
+        + '<strong>' + esc(mkt.ticker) + (pos.qty > 0 ? '<i class="picker-pos-dot" title="已持仓"></i>' : '') + '</strong>'
+        + '<small>' + esc(mkt.name) + (mkt.sector ? ' · ' + esc(mkt.sector) : '') + '</small>'
+        + '</span></span>'
+        + '<span class="picker-item-right">'
+        + '<b>¥' + num(mkt.priceYen) + '</b>'
+        + '<em class="' + itemTone + '">' + signedChange(itemChBp) + '</em>'
+        + '</span>'
+        + '</button>';
+    }
+
+    if (!selectedMkt || !selectedPos) {
+      return '<section class="panel stocks-panel" data-multi-route="stocks"><h2>股票市场</h2><p class="hint">当前暂无已上市股票。</p></section>';
+    }
+
+    if (!pickerItemsHtml) {
+      pickerItemsHtml = '<div class="stock-picker-empty">没有找到匹配的股票</div>';
+    }
+
+    var stockUi = Object.assign({}, ui || {}, { selectedAsset: selectedKey, selectorTab: 'stocks' });
+    var stockModel = O.buildModel(state, stockUi);
+    var chart = stockModel.chart;
+    var assetHeader = stockModel.assetHeader;
+    var asset = assetHeader.identity;
+    var latestBar = chart.latest || null;
+    var quoteChange = signedChange(assetHeader.monthChange.bp);
+    var changeAmountText = assetHeader.monthChange.amount == null ? '' : O.formatSignedNumber(assetHeader.monthChange.amount);
+    var changeTone = toneClass(assetHeader.monthChange.tone);
+    var isFav = !!favMap[selectedKey];
+
+    // Binance-style compact single-row stock header (height ~58px)
+    var pickerPopoverHtml = pickerOpen
+      ? '<div class="stock-picker-popover" data-stock-picker-popover role="listbox" aria-label="切换股票">'
+        + '<div class="stock-picker-search-wrap">'
+        + '<input type="search" data-stock-picker-search value="' + esc(pickerQuery) + '"'
+        + ' placeholder="搜索代码 / 名称 / 行业" autocomplete="off" spellcheck="false">'
+        + '</div>'
+        + '<div class="stock-picker-list">' + pickerItemsHtml + '</div>'
+        + '</div>'
+      : '';
+
+    var topBarHtml = '<header class="bn-stock-topbar">'
+      + '<div class="bn-stock-identity">'
+      + '<button type="button" class="bn-fav-btn' + (isFav ? ' is-fav' : '') + '"'
+      + ' data-ui-action="toggle-stock-fav" data-asset-key="' + esc(selectedMkt.assetId) + '"'
+      + ' aria-label="' + (isFav ? '取消自选' : '添加至自选') + '">'
+      + '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
+      + '<path d="M12 3.2l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.5l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.2z"'
+      + ' fill="' + (isFav ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
+      + '</svg></button>'
+      + '<div class="bn-stock-avatar">' + renderAssetAvatar(asset, 'is-circle') + '</div>'
+      + '<div class="bn-stock-selector-wrap">'
+      + '<button type="button" class="bn-stock-trigger' + (pickerOpen ? ' is-open' : '') + '"'
+      + ' data-ui-action="toggle-stock-picker" aria-expanded="' + (pickerOpen ? 'true' : 'false') + '">'
+      + '<span class="bn-stock-code-row"><h1>' + esc(selectedMkt.ticker) + '</h1>'
+      + '<svg class="bn-caret" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
+      + '<path d="M16.8 8.4H7.2a.8.8 0 0 0-.6 1.3l4.8 5.6a.8.8 0 0 0 1.2 0l4.8-5.6a.8.8 0 0 0-.6-1.3z" fill="currentColor"/>'
+      + '</svg></span>'
+      + '<span class="bn-stock-name-sub">' + esc(selectedMkt.name) + '</span>'
+      + '</button>'
+      + pickerPopoverHtml
+      + '</div></div>'
+      + '<div class="bn-stock-price-block">'
+      + '<div class="bn-price-line"><strong>¥' + num(selectedMkt.priceYen) + '</strong>'
+      + '<span class="bn-price-change ' + changeTone + '">'
+      + (changeAmountText ? esc(changeAmountText) + ' ' : '') + quoteChange + '</span></div>'
+      + '<div class="bn-price-meta">东京证券交易所 · ' + esc(view.monthLabel) + '</div>'
+      + '</div>'
+      + '<div class="bn-stock-metrics" aria-label="关键行情指标">'
+      + '<div><span>最高</span><strong>' + (latestBar ? '¥' + esc(O.formatNumber(latestBar.high)) : '—') + '</strong></div>'
+      + '<div><span>最低</span><strong>' + (latestBar ? '¥' + esc(O.formatNumber(latestBar.low)) : '—') + '</strong></div>'
+      + '<div><span>开盘</span><strong>' + (latestBar ? '¥' + esc(O.formatNumber(latestBar.open)) : '—') + '</strong></div>'
+      + '<div><span>参考基准</span><strong>¥' + num(selectedMkt.referencePriceYen) + '</strong></div>'
+      + '<div><span>相对溢价</span><strong class="' + toneClass(O.bpTone(selectedMkt.premiumToReferenceBp)) + '">' + signedChange(selectedMkt.premiumToReferenceBp) + '</strong></div>'
+      + '<div><span>买/卖深度</span><strong>' + num(selectedMkt.bidLiquidityQty) + ' / ' + num(selectedMkt.askLiquidityQty) + '</strong></div>'
+      + '</div>'
+      + '</header>';
+
+    var subtabsHtml = '<nav class="bn-subtabs" aria-label="个股视图切换">'
+      + '<button type="button" class="bn-subtab' + (subtab === 'price' ? ' is-active' : '') + '"'
+      + ' data-ui-action="set-stock-subtab" data-subtab="price">价格</button>'
+      + '<button type="button" class="bn-subtab' + (subtab === 'company' ? ' is-active' : '') + '"'
+      + ' data-ui-action="set-stock-subtab" data-subtab="company">公司</button>'
+      + '</nav>';
+
+    var maxBuyQty = selectedMkt.priceYen > 0 ? Math.floor(view.cashYen / selectedMkt.priceYen) : 0;
+    var maxSellQty = selectedPos.qty;
+    var selectedAvg = selectedPos.qty > 0 ? Math.round(selectedPos.costYen / selectedPos.qty) : 0;
+    var estQty = typeof presetQty === 'number' ? presetQty : 0;
+    var estAmountYen = estQty * selectedMkt.priceYen;
+    var estTaxYen = side === 'sell' ? Math.ceil(estAmountYen * 0.01) : 0;
+
+    var tradeCardHtml = '<aside class="stock-trade-rail" aria-label="个股交易面板">'
+      + '<section class="terminal-panel stock-order-card">'
+      + '<div class="order-side-tabs" role="tablist">'
+      + '<button type="button" class="order-side-tab is-buy' + (side === 'buy' ? ' is-active' : '') + '"'
+      + ' data-ui-action="set-stock-side" data-side="buy" aria-selected="' + (side === 'buy' ? 'true' : 'false') + '">买入</button>'
+      + '<button type="button" class="order-side-tab is-sell' + (side === 'sell' ? ' is-active' : '') + '"'
+      + ' data-ui-action="set-stock-side" data-side="sell" aria-selected="' + (side === 'sell' ? 'true' : 'false') + '">卖出</button>'
+      + '</div>'
+      + '<input type="hidden" id="stock-ticker" value="' + esc(selectedMkt.assetId) + '">'
+      + '<div class="order-balance-row">'
+      + '<span>' + (side === 'buy' ? '可用现金' : '可卖持仓') + '</span>'
+      + '<strong>' + (side === 'buy' ? (esc(O.formatNumber(account.cash)) + ' 万元') : (num(maxSellQty) + ' 股')) + '</strong>'
+      + '</div>'
+      + '<div class="order-input-group">'
+      + '<label>市价参考</label>'
+      + '<div class="order-static-box"><span>¥' + num(selectedMkt.priceYen) + '</span><small>日元/股</small></div>'
+      + '</div>'
+      + '<div class="order-input-group">'
+      + '<label for="stock-qty">委托数量（股）</label>'
+      + '<div class="order-input-box">'
+      + '<input id="stock-qty" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" placeholder="输入整股数"'
+      + (presetQty ? ' value="' + esc(presetQty) + '"' : '') + '>'
+      + '<span>股</span></div>'
+      + '</div>'
+      + '<div class="order-pct-row" role="group" aria-label="快捷仓位比例">'
+      + '<button type="button" class="order-pct-btn" data-ui-action="set-stock-pct" data-pct="25">25%</button>'
+      + '<button type="button" class="order-pct-btn" data-ui-action="set-stock-pct" data-pct="50">50%</button>'
+      + '<button type="button" class="order-pct-btn" data-ui-action="set-stock-pct" data-pct="75">75%</button>'
+      + '<button type="button" class="order-pct-btn" data-ui-action="set-stock-pct" data-pct="100">100%</button>'
+      + '</div>'
+      + '<dl class="order-summary">'
+      + '<div><dt>最大可' + (side === 'buy' ? '买' : '卖') + '</dt><dd>' + num(side === 'buy' ? maxBuyQty : maxSellQty) + ' 股</dd></div>'
+      + '<div><dt>预估成交额</dt><dd data-stock-est-amount>' + (estQty > 0 ? esc(multiWan(estAmountYen)) + ' 万元' : '—') + '</dd></div>'
+      + (side === 'sell' ? '<div><dt>卖出交易税 (1%)</dt><dd data-stock-est-tax>' + (estQty > 0 ? '¥' + num(estTaxYen) : '—') + '</dd></div>' : '')
+      + '<div><dt>当前盘口深度</dt><dd>买 ' + num(selectedMkt.bidLiquidityQty) + ' / 卖 ' + num(selectedMkt.askLiquidityQty) + '</dd></div>'
+      + '</dl>'
+      + '<button type="button" class="order-submit-btn ' + (side === 'buy' ? 'is-buy' : 'is-sell') + '"'
+      + ' data-action="' + (side === 'buy' ? 'buyStock' : 'sellStock') + '">'
+      + (side === 'buy' ? '买入 ' : '卖出 ') + esc(selectedMkt.ticker + ' · ' + selectedMkt.name)
+      + '</button>'
+      + '</section>'
+      + '<section class="terminal-panel stock-pool-card">'
+      + '<div class="panel-heading"><div><span class="panel-kicker">STOCK COLLATERAL</span><h3>股票抵押池</h3></div></div>'
+      + '<dl class="order-summary">'
+      + '<div><dt>股票总市值</dt><dd>' + esc(O.formatNumber(account.stockValue)) + ' 万</dd></div>'
+      + '<div><dt>池授信额度</dt><dd>' + esc(multiWan(stockPool.capacityYen)) + ' 万</dd></div>'
+      + '<div><dt>池已借债务</dt><dd>' + esc(multiWan(stockPool.debtYen)) + ' 万</dd></div>'
+      + '<div><dt>剩余可借</dt><dd class="is-up">' + esc(multiWan(stockPool.availableYen)) + ' 万</dd></div>'
+      + '</dl>'
+      + '<button type="button" class="link-btn stock-pool-link" data-tab="loans">前往贷款与合同台账 →</button>'
+      + '</section>'
+      + '</aside>';
+
+    var leftMainHtml = '';
+    if (subtab === 'company') {
+      leftMainHtml = '<div class="stock-main-col">' + renderMultiStockCompanyTab(selectedMkt) + '</div>';
+    } else {
+      var periodButtons = '';
+      for (var p = 0; p < chart.periods.length; p++) {
+        var per = chart.periods[p];
+        periodButtons += '<button type="button" class="period-btn' + (per.active ? ' is-active' : '')
+          + '" data-ui-action="set-period" data-period="' + esc(per.id) + '"'
+          + ' aria-pressed="' + (per.active ? 'true' : 'false') + '">'
+          + esc(per.label) + '</button>';
+      }
+      var legendHtml = R.overviewLegend(chart.latest, chart.kind, chart.period);
+      var volumeLegendHtml = R.overviewVolumeLegend(chart.latest);
+
+      leftMainHtml = '<div class="stock-main-col">'
+        + '<section class="terminal-panel stock-hero-panel" data-stock-subtab-panel="price">'
+        + '<div class="chart-toolbar"><div class="period-tabs" role="group" aria-label="时间周期">' + periodButtons + '</div></div>'
+        + '<div class="chart-legend" data-chart-legend aria-label="行情读数">' + legendHtml + '</div>'
+        + '<div class="chart-stage">'
+        + '<div id="overview-chart-slot" class="chart-slot"></div>'
+        + '<div class="volume-pane-overlay" data-volume-overlay role="group" aria-label="成交量柱状图读数">'
+        + '<div class="volume-pane-head"><div class="chart-volume-legend" data-chart-volume-legend aria-label="成交量读数">'
+        + volumeLegendHtml + '</div><span class="volume-pane-title">成交量</span></div></div>'
+        + '<div class="axis-tag axis-time-tag" data-axis-time hidden></div>'
+        + '<div class="axis-tag axis-price-tag chart-price-tag is-flat" data-axis-price data-chart-price-label hidden></div>'
+        + '<div class="axis-tag chart-volume-tag is-flat" data-chart-volume-label hidden></div>'
+        + '</div>'
+        + '<footer class="chart-foot"><span><i aria-hidden="true"></i>' + esc(selectedMkt.name) + ' · ' + esc(chart.periodLabel) + '</span>'
+        + '<span>' + esc(chart.count + ' 根行情') + '</span></footer>'
+        + '</section>'
+        + '<section class="terminal-panel stock-position-card">'
+        + '<div class="panel-heading"><div><span class="panel-kicker">MY POSITION</span><h3>我的持仓与风险</h3></div>'
+        + '<span class="panel-tag">' + (selectedPos.qty > 0 ? '已持仓' : '空仓') + '</span></div>'
+        + '<div class="stock-kpi-grid">'
+        + '<div><span>当前持仓</span><strong>' + num(selectedPos.qty) + ' <small>股</small></strong></div>'
+        + '<div><span>持仓均价</span><strong>' + (selectedPos.qty > 0 ? '¥' + num(selectedAvg) : '—') + '</strong></div>'
+        + '<div><span>持仓市值</span><strong>' + esc(multiWan(selectedPos.marketValueYen)) + ' <small>万</small></strong></div>'
+        + '<div><span>未实现盈亏</span><strong class="' + (selectedPos.unrealizedPnlYen > 0 ? 'is-up' : (selectedPos.unrealizedPnlYen < 0 ? 'is-down' : '')) + '">'
+        + (selectedPos.qty > 0 ? esc(multiWan(selectedPos.unrealizedPnlYen)) + ' <small>万</small>' : '—') + '</strong></div>'
+        + '<div><span>实际波动率</span><strong>' + pct(selectedMkt.volatilityBp) + '</strong></div>'
+        + '<div><span>玩家持仓集中度</span><strong>' + pct(selectedMkt.concentrationBp) + '</strong></div>'
+        + '</div></section>'
+        + '</div>';
+    }
+
+    return '<div class="stock-desk" data-multi-route="stocks" aria-label="股票交易终端">'
+      + topBarHtml
+      + subtabsHtml
+      + '<div class="stock-desk-grid">' + leftMainHtml + tradeCardHtml + '</div>'
+      + '</div>';
+  }
+
+  function renderMultiLand(state) {
+    var view = window.EngineMulti.getView(state);
+    var account = G.overviewSource.getAccount(state);
+    var landPool = view.pools.land;
+    var rows = '';
+    var buyOptions = '';
+    var sellOptions = '';
+
+    for (var i = 0; i < view.land.length; i++) {
+      var p = view.land[i];
+      var status = p.owned ? '已持有' : '可购买';
+      rows += '<tr>'
+        + '<td>' + esc(p.parcelId) + '</td>'
+        + '<td>' + esc(p.name) + '</td>'
+        + '<td>' + esc(p.kind) + '</td>'
+        + '<td class="numeric">' + esc(p.x + ', ' + p.y) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(p.marketValueYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(p.sellQuoteYen)) + '</td>'
+        + '<td>' + esc(status) + '</td>'
+        + '</tr>';
+      if (!p.owned) {
+        buyOptions += '<option value="' + esc(p.parcelId) + '">'
+          + esc(p.parcelId + ' · ' + p.name + ' · ' + multiWan(p.marketValueYen) + ' 万元') + '</option>';
+      } else {
+        sellOptions += '<option value="' + esc(p.parcelId) + '">'
+          + esc(p.parcelId + ' · ' + p.name + '（预计净得 ' + multiWan(p.sellQuoteYen) + ' 万）') + '</option>';
+      }
+    }
+
+    return '<section class="panel land-panel" data-multi-route="land" aria-label="地产">'
+      + '<h2>地产市场</h2>'
+      + '<p class="hint">8 块土地按当前游戏市价整块买卖（不再使用旧估值锁价），共享土地抵押池。</p>'
+      + '<div class="stat-grid">'
+      + stat('地产市值（万元）', esc(O.formatNumber(account.landValue)))
+      + stat('土地池抵押额（万元）', esc(multiWan(landPool.capacityYen)), '已借 ' + esc(multiWan(landPool.debtYen)) + ' 万')
+      + stat('土地池可借（万元）', esc(multiWan(landPool.availableYen)))
+      + stat('当前现金（万元）', esc(O.formatNumber(account.cash)))
+      + '</div>'
+      + '<h3>地块台账</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>编号</th><th>名称</th><th>类型</th><th class="numeric">坐标(x,y)</th><th class="numeric">市价(万)</th><th class="numeric">净卖价(万)</th><th>状态</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table>'
+      + '<div class="actions-grid"><div class="action-card">'
+      + '<div class="field"><label for="land-buy-id">购买地块</label>'
+      + '<div class="field-control"><select id="land-buy-id">' + buyOptions + '</select>'
+      + '<button type="button" data-action="buyLand"' + (buyOptions ? '' : ' disabled') + '>买地</button></div>'
+      + '<p class="hint">按当前游戏市价整块买入。</p></div>'
+      + '<div class="field"><label for="land-sell-id">出售地块</label>'
+      + '<div class="field-control"><select id="land-sell-id">' + sellOptions + '</select>'
+      + '<button type="button" data-action="sellLand"' + (sellOptions ? '' : ' disabled') + '>直接卖地</button>'
+      + '<button type="button" data-action="sellLandService"' + (sellOptions ? '' : ' disabled') + '>经 B-003 窗口出售</button></div>'
+      + '<p class="hint">B-003 为土地出售服务，映射整块卖单且不生成贷款合同。</p></div>'
+      + '</div></div></section>';
+  }
+
+  function renderMultiLoans(state) {
+    var view = window.EngineMulti.getView(state);
+    var stockPool = view.pools.stock;
+    var landPool = view.pools.land;
+    var unsecured = view.pools.unsecured;
+
+    var productRows = '';
+    var loanOptions = '';
+    for (var i = 0; i < view.products.length; i++) {
+      var prod = view.products[i];
+      var rateText = prod.annualRateBp == null ? '服务（非贷款）' : pct(prod.annualRateBp) + ' / 年';
+      var shortText = prod.shortBp == null ? '—' : pct(prod.shortBp);
+      productRows += '<tr>'
+        + '<td>' + esc(prod.id) + '</td>'
+        + '<td>' + esc(prod.name) + '</td>'
+        + '<td>' + esc(prod.type === 'service' ? '出售服务' : poolLabel(prod.collateral === 'none' ? 'unsecured' : prod.collateral)) + '</td>'
+        + '<td class="numeric">' + esc(rateText) + '</td>'
+        + '<td class="numeric">' + esc(shortText) + '</td>'
+        + '<td class="numeric">' + (prod.type === 'loan' ? esc(multiWan(prod.availableYen)) : '—') + '</td>'
+        + '</tr>';
+      if (prod.type === 'loan') {
+        loanOptions += '<option value="' + esc(prod.id) + '">'
+          + esc(prod.id + ' · ' + prod.name + '（可借 ' + multiWan(prod.availableYen) + ' 万）') + '</option>';
+      }
+    }
+
+    var contractRows = '';
+    var repayOptions = '';
+    for (var j = 0; j < view.contracts.length; j++) {
+      var c = view.contracts[j];
+      var owedYen = c.principalYen + c.unpaidInterestYen;
+      contractRows += '<tr>'
+        + '<td>' + esc(c.contractId) + '</td>'
+        + '<td>' + esc(c.productId + ' · ' + c.productName) + '</td>'
+        + '<td>' + esc(poolLabel(c.poolId)) + '</td>'
+        + '<td>' + (c.isShortTerm ? '短期' : '长期') + '</td>'
+        + '<td class="numeric">' + pct(c.annualRateBp) + '</td>'
+        + '<td class="numeric">第 ' + (c.maturityTurnIndex + 1) + ' 回合</td>'
+        + '<td class="numeric">' + esc(multiWan(c.principalYen)) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(c.unpaidInterestYen)) + '</td>'
+        + '<td>' + esc(contractStatusLabel(c.status)) + '</td>'
+        + '</tr>';
+      if (c.status !== 'closed' && owedYen > 0) {
+        repayOptions += '<option value="' + esc(c.contractId) + '">'
+          + esc(c.contractId + ' · ' + c.productId + '（应还 ' + multiWan(owedYen) + ' 万）') + '</option>';
+      }
+    }
+    if (!contractRows) {
+      contractRows = '<tr><td colspan="9">当前暂无贷款合同。</td></tr>';
+    }
+
+    return '<section class="panel loans-panel" data-multi-route="loans" aria-labelledby="loan-route-title">'
+      + '<span class="panel-kicker">CREDIT DESK · ENGINE MULTI</span>'
+      + '<h2 id="loan-route-title">贷款与抵押池</h2>'
+      + '<p class="hint">股票池与土地池各自独立共享抵押；合同成立后条款冻结，按指定合同先息后本还款。</p>'
+      + '<div class="stat-grid">'
+      + stat('股票池可借（万元）', esc(multiWan(stockPool.availableYen)), '额度 ' + esc(multiWan(stockPool.capacityYen)) + ' / 债 ' + esc(multiWan(stockPool.debtYen)))
+      + stat('土地池可借（万元）', esc(multiWan(landPool.availableYen)), '额度 ' + esc(multiWan(landPool.capacityYen)) + ' / 债 ' + esc(multiWan(landPool.debtYen)))
+      + stat('无抵押可借（万元）', esc(multiWan(unsecured.availableYen)), 'B-001 独立授信')
+      + stat('当前现金（万元）', esc(multiWan(view.cashYen)), '总债务 ' + esc(multiWan(view.totalDebtYen)) + ' 万')
+      + '</div>'
+      + '<h3>银行产品</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>代码</th><th>产品</th><th>池/类型</th><th class="numeric">年利率</th><th class="numeric">短债占比</th><th class="numeric">当前可借(万)</th></tr></thead>'
+      + '<tbody>' + productRows + '</tbody></table>'
+      + '<h3>申请借款与按合同还款</h3>'
+      + '<div class="actions-grid"><div class="action-card">'
+      + '<div class="field"><label for="loan-product-id">贷款产品</label>'
+      + '<div class="field-control"><select id="loan-product-id">' + loanOptions + '</select></div></div>'
+      + '<div class="field"><label for="loan-borrow-amount">借款金额（万元）</label>'
+      + '<div class="field-control">'
+      + '<input id="loan-borrow-amount" type="number" min="1" step="1" inputmode="decimal" autocomplete="off" placeholder="万元">'
+      + '<button type="button" data-action="borrow">申请借款</button>'
+      + '</div><p class="hint">按当前短债占比拆分为真实的短期/长期冻结条款合同。</p></div>'
+      + '<div class="field"><label for="loan-repay-contract">指定合同还款</label>'
+      + '<div class="field-control"><select id="loan-repay-contract">' + repayOptions + '</select></div></div>'
+      + '<div class="field"><label for="loan-repay-amount">还款金额（万元）</label>'
+      + '<div class="field-control">'
+      + '<input id="loan-repay-amount" type="number" min="1" step="1" inputmode="decimal" autocomplete="off" placeholder="万元">'
+      + '<button type="button" data-action="repay"' + (repayOptions ? '' : ' disabled') + '>按合同还款</button>'
+      + '<button type="button" data-action="repayFull"' + (repayOptions ? '' : ' disabled') + '>全额结清该合同</button>'
+      + '</div><p class="hint">仅扣减所选合同（先息后本），绝不改写其余合同条款。</p></div>'
+      + '</div></div>'
+      + '<h3>合同台账</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>合同号</th><th>产品</th><th>池</th><th>期限</th><th class="numeric">年利率</th><th class="numeric">到期</th><th class="numeric">本金(万)</th><th class="numeric">欠息(万)</th><th>状态</th></tr></thead>'
+      + '<tbody>' + contractRows + '</tbody></table>'
+      + '</section>';
+  }
+
+  function renderMultiEnded(state, notice) {
+    var header = G.overviewSource.getHeader(state);
+    var account = G.overviewSource.getAccount(state);
+    var reason = header.endReasonLabel || header.endReason || '';
+    return '<div class="terminal-page">' + renderTopbar(state, 'overview', false)
+      + '<div class="page-content legacy-page">' + renderNotice(notice)
+      + '<section class="panel verdict engine-multi-verdict" role="status" data-engine-multi-ended>'
+      + '<span class="panel-kicker">ENGINE MULTI · 72 TURNS</span>'
+      + '<h2>本局结束</h2>'
+      + '<p>' + esc(header.endReason) + ' · ' + esc(reason) + '。</p>'
+      + '<p class="settle-note">净资产 ' + esc(O.formatNumber(account.equity)) + ' 万元 · 现金 '
+      + esc(O.formatNumber(account.cash)) + ' 万元 · 总债务 ' + esc(O.formatNumber(account.debt))
+      + ' 万元 · 累计强平 ' + esc(O.formatNumber(account.forcedSaleCount)) + ' 次</p>'
+      + '<div class="settle-row"><button type="button" class="primary" data-action="restart">重新开始</button></div>'
+      + '</section></div></div>';
+  }
+
   // Phase 1 of the main-UI integration only exposes the overview (monthly
   // advance). Other routes must not keep rendering the legacy ledger.
   function renderEngineV2RouteNotice(state, active, notice) {
@@ -776,6 +1405,20 @@
   }
 
   R.app = function (state, notice, view, ui) {
+    if (isEngineMultiState(state)) {
+      var activeMulti = normalizeView(view);
+      if (state.ended) return renderMultiEnded(state, notice);
+      if (activeMulti === 'overview') return renderTerminalOverview(state, notice, ui);
+      var multiContent = '';
+      if (activeMulti === 'assets') multiContent = renderMultiAssets(state);
+      else if (activeMulti === 'stocks') multiContent = renderMultiStocks(state, ui);
+      else if (activeMulti === 'land') multiContent = renderMultiLand(state);
+      else if (activeMulti === 'loans') multiContent = renderMultiLoans(state);
+      else return renderTerminalOverview(state, notice, ui);
+      return '<div class="terminal-page">' + renderTopbar(state, activeMulti, true)
+        + '<div class="page-content">' + renderNotice(notice) + multiContent + '</div></div>';
+    }
+
     if (isEngineV2State(state)) {
       var activeV2 = normalizeView(view);
       if (state.ended) return renderEngineV2Ended(state, notice);

@@ -12,129 +12,259 @@
   },
   "sources": [
     {
-      "path": "res/5401历史数据.csv",
+      "path": "res/1801历史数据.csv",
+      "bytes": 154687,
+      "sha256": "72f14d135b3c8fdd5c3d76a64bb2af35cd441cbb724e131f34ba66a7c11e2ce9"
+    },
+    {
+      "path": "res/1802历史数据.csv",
+      "bytes": 142384,
+      "sha256": "4b8739362b4ed2f6d5945885d54533b4cced0ceecd40b6b7a836715779d95a21"
+    },
+    {
+      "path": "res/1812历史数据.csv",
+      "bytes": 151101,
+      "sha256": "1c08a79bb6a48af995af60e6f04009765e62376bfc6803908cb125466d16a23a"
+    },
+    {
+      "path": "res/6501历史数据.csv",
+      "bytes": 144089,
+      "sha256": "11639d29d6e70f7366926932832e4e731e052a401b4da419965a82aa5a62204a"
+    },
+    {
+      "path": "res/6701历史数据.csv",
+      "bytes": 156956,
+      "sha256": "e4fa9bf2be41436f0973e47f6527886adf6a3db1fb417a2e91ce2b9792bd5997"
+    },
+    {
+      "path": "res/7201历史数据.csv",
+      "bytes": 140518,
+      "sha256": "92f29c754efae21087286c48596e7442be97412a809bc4035732f3cb37439835"
+    },
+    {
+      "path": "res/8604历史数据.csv",
+      "bytes": 151359,
+      "sha256": "4fda90525ea869b232a5c3acff19d88bf8c27b9762043a0d30b036c25eab1a07"
+    },
+    {
+      "path": "res/9501历史数据.csv",
+      "bytes": 156146,
+      "sha256": "3eba8e0bcd112340b7711a5d4856fef96f1677f78160f3477a9d5ae471b881c2"
+    },
+    {
+      "path": "res/9502历史数据 (1).csv",
+      "bytes": 155309,
+      "sha256": "a8bdae00c15cab354001c9fd7d02e96043e60423d2188333cf573b081ba8059e"
+    },
+    {
+      "path": "res/9502历史数据.csv",
+      "bytes": 155309,
+      "sha256": "a8bdae00c15cab354001c9fd7d02e96043e60423d2188333cf573b081ba8059e"
+    },
+    {
+      "path": "res/9503历史数据.csv",
+      "bytes": 156146,
+      "sha256": "0fd8554fb1a17332ece490613b167bb3672b678d6cc74cefbe7b5ae3a871daaa"
+    },
+    {
+      "path": "res/白银期货历史数据.csv",
+      "bytes": 92678,
+      "sha256": "6a5bd594f387dbae320960ba1ef51e836edeb26f2e06243c19dae29a396189c9"
+    },
+    {
+      "path": "res/黄金期货历史数据.csv",
+      "bytes": 99758,
+      "sha256": "6b4138741bbf766cb11a911a5f38e683a003161ed5295fcb8bd1b6535600630a"
+    },
+    {
+      "path": "res/美国11号糖期货历史数据.csv",
+      "bytes": 87627,
+      "sha256": "97151d5b2cf4c3eba541814d8253c66d0bb9b6bca2308ba8c436e6fc7fbda5fa"
+    },
+    {
+      "path": "res/美国大豆期货历史数据.csv",
+      "bytes": 100314,
+      "sha256": "61d4d26c8fc55f330552108f3b4df35c3633789025e74f85df723fdab806ebdb"
+    },
+    {
+      "path": "res/日经225指数历史数据.csv",
+      "bytes": 103325,
+      "sha256": "f455132814f707c7fa62a4bb839a3854e543d0d1f22279e65815b1ced6309f17"
+    },
+    {
+      "path": "res/天然气期货历史数据.csv",
+      "bytes": 11049,
+      "sha256": "c1b58a6aee6376e61114f4f706b7b842d4e6effbb9bf88faed447fa6c23b7b2a"
+    },
+    {
+      "path": "res/铜期货历史数据.csv",
+      "bytes": 37440,
+      "sha256": "69d98ce7bc9492fe7d19465d025c992b9c074a9fcc258a37004e668590081d7d"
+    },
+    {
+      "path": "res/已处理/5401历史数据.csv",
       "bytes": 140012,
       "sha256": "639ba0861100c7b051cda847b15bb3ffa4fcb1feb7923d989845224f7d7f031f"
     },
     {
-      "path": "res/6752历史数据.csv",
+      "path": "res/已处理/6752历史数据.csv",
       "bytes": 153797,
       "sha256": "1dfb28f9112fec1277ebe57f8ddec6852ac2326ca4ce3b9a23ac0e3dace45394"
     },
     {
-      "path": "res/6758历史数据.csv",
+      "path": "res/已处理/6758历史数据.csv",
       "bytes": 135974,
       "sha256": "65bef702d351a599dad88605e196684bd5bd4b2e794b942bfc11920f16da2406"
     },
     {
-      "path": "res/7203历史数据.csv",
+      "path": "res/已处理/7203历史数据.csv",
       "bytes": 133576,
       "sha256": "6aedbeae1f487f0f98699710a513338b32281a0aa88b36461eedfeefe414c4a7"
     },
     {
-      "path": "res/7267历史数据.csv",
+      "path": "res/已处理/7267历史数据.csv",
       "bytes": 134022,
       "sha256": "6171c55029faf49f0180d25ed409f0f6f285165fee92900e45905cd1c59ab1f9"
     },
     {
-      "path": "res/7751历史数据.csv",
+      "path": "res/已处理/7751历史数据.csv",
       "bytes": 139147,
       "sha256": "b49cd66279c512188b31412e3fce8c0341407f0ee9e058cabc41c65c633bbc3d"
     },
     {
-      "path": "res/8001历史数据.csv",
+      "path": "res/已处理/8001历史数据.csv",
       "bytes": 131526,
       "sha256": "e3888a3ac1dbf0ff18004a4c2b9f4151b52ad196e88442c87fb6d77496c2e896"
     },
     {
-      "path": "res/8031历史数据.csv",
+      "path": "res/已处理/8031历史数据.csv",
       "bytes": 134907,
       "sha256": "efd687ae90b58099c79f10709ee14aa6b72713390a38808864aae4933faecb25"
     },
     {
-      "path": "res/8058历史数据.csv",
+      "path": "res/已处理/8058历史数据.csv",
       "bytes": 134359,
       "sha256": "4df3b8e63baf5c935b800481977a4ceee7abf6c7cad7cc92ca90a27191569623"
     },
     {
-      "path": "res/8802历史数据.csv",
+      "path": "res/已处理/8802历史数据.csv",
       "bytes": 151322,
       "sha256": "d7e72642a311628980bbb8e5cea7134594fb62cfe387c5ccdae7494c1f772f7c"
     },
     {
-      "path": "res/8830历史数据.csv",
+      "path": "res/已处理/8830历史数据.csv",
       "bytes": 136077,
       "sha256": "b76d911154a61999619e7af747cd364b797a5e74a4af318650cf6056f84b1155"
     },
     {
-      "path": "res/archive.zip",
-      "bytes": 536131,
-      "sha256": "0b3d19bc9012f188fc78e91bd3c61999eafddf3a59d2b0295e29af8b45b4b626"
-    },
-    {
-      "path": "res/EXJPUS.csv",
-      "bytes": 13371,
-      "sha256": "c38c2a5a6c1860361d736e4ab6ae44221865484a7a138a6a74e475ac74b07cb0"
-    },
-    {
-      "path": "res/INTDSRJPM193N.csv",
-      "bytes": 17787,
-      "sha256": "38a66473d6f78b5065d4369d1943cf61f2a7b863744fc92341eb2c605fb365bc"
-    },
-    {
-      "path": "res/jgbcme_all.csv",
-      "bytes": 1199564,
-      "sha256": "85710e5037db557a8e1a81455f477c0e07738e3b041c7dda6d7c8248eda15908"
-    },
-    {
-      "path": "res/JPNCPALTT01IXNBM.csv",
-      "bytes": 20714,
-      "sha256": "4c632414c647c1cef764cd545d83f2fc4209d495373476491e0705622137ddce"
-    },
-    {
-      "path": "res/JPNRGDPR.csv",
-      "bytes": 1007,
-      "sha256": "30e26aa26390718b47e7db61e77d41080d7b3111f8806b61f04fed7ae697c3f7"
-    },
-    {
-      "path": "res/LRUNTTTTJPM156S.csv",
-      "bytes": 12963,
-      "sha256": "ea05c2bfc580f0a0873277308e32ef53dd3b2dacfa4f976e6abd3489fff46783"
-    },
-    {
-      "path": "res/MYAGM2JPM189S.csv",
-      "bytes": 19867,
-      "sha256": "b52e8438d69e53caddc655ad4b3011123b7e82cefa0498908f4629ed1d09d713"
-    },
-    {
-      "path": "res/NIKKEI225.csv",
-      "bytes": 125975,
-      "sha256": "796518cc1cef9ae94cab2c2ed2a46f2354cd58a9925a5d0a543b5503d80820dd"
-    },
-    {
-      "path": "res/QJPN628BIS.csv",
-      "bytes": 5602,
-      "sha256": "afba4a3e4f107e18257b8d51c272ed69986e3d9fcd7bfd65622f4ae58cd38d60"
-    },
-    {
-      "path": "res/三菱地产.csv",
+      "path": "res/已处理/三菱地产.csv",
       "bytes": 151322,
       "sha256": "d7e72642a311628980bbb8e5cea7134594fb62cfe387c5ccdae7494c1f772f7c"
     },
     {
-      "path": "res/三菱汽车.csv",
-      "bytes": 60585,
-      "sha256": "1890b4a790bb634f656e4baf73f5fbb6375c98ddf03af18181cf5c0729ee12f8"
-    },
-    {
-      "path": "res/三菱电机.csv",
+      "path": "res/已处理/三菱电机.csv",
       "bytes": 137923,
       "sha256": "9e36f8bac7f7d27ea1f110553a53c211a1b38178a8cc231c5bd3a81ca81419ff"
     },
     {
-      "path": "res/三菱重工.csv",
+      "path": "res/已处理/三菱汽车.csv",
+      "bytes": 60585,
+      "sha256": "1890b4a790bb634f656e4baf73f5fbb6375c98ddf03af18181cf5c0729ee12f8"
+    },
+    {
+      "path": "res/已处理/三菱重工.csv",
       "bytes": 138588,
       "sha256": "647cc11dc799538697e09a20c798901db4dc8b420b02ffc4206802394e87046a"
+    },
+    {
+      "path": "res/已处理/archive.zip",
+      "bytes": 536131,
+      "sha256": "0b3d19bc9012f188fc78e91bd3c61999eafddf3a59d2b0295e29af8b45b4b626"
+    },
+    {
+      "path": "res/已处理/EXJPUS.csv",
+      "bytes": 13371,
+      "sha256": "c38c2a5a6c1860361d736e4ab6ae44221865484a7a138a6a74e475ac74b07cb0"
+    },
+    {
+      "path": "res/已处理/INTDSRJPM193N.csv",
+      "bytes": 17787,
+      "sha256": "38a66473d6f78b5065d4369d1943cf61f2a7b863744fc92341eb2c605fb365bc"
+    },
+    {
+      "path": "res/已处理/jgbcme_all.csv",
+      "bytes": 1199564,
+      "sha256": "85710e5037db557a8e1a81455f477c0e07738e3b041c7dda6d7c8248eda15908"
+    },
+    {
+      "path": "res/已处理/JPNCPALTT01IXNBM.csv",
+      "bytes": 20714,
+      "sha256": "4c632414c647c1cef764cd545d83f2fc4209d495373476491e0705622137ddce"
+    },
+    {
+      "path": "res/已处理/JPNRGDPR.csv",
+      "bytes": 1007,
+      "sha256": "30e26aa26390718b47e7db61e77d41080d7b3111f8806b61f04fed7ae697c3f7"
+    },
+    {
+      "path": "res/已处理/LRUNTTTTJPM156S.csv",
+      "bytes": 12963,
+      "sha256": "ea05c2bfc580f0a0873277308e32ef53dd3b2dacfa4f976e6abd3489fff46783"
+    },
+    {
+      "path": "res/已处理/MYAGM2JPM189S.csv",
+      "bytes": 19867,
+      "sha256": "b52e8438d69e53caddc655ad4b3011123b7e82cefa0498908f4629ed1d09d713"
+    },
+    {
+      "path": "res/已处理/NIKKEI225.csv",
+      "bytes": 125975,
+      "sha256": "796518cc1cef9ae94cab2c2ed2a46f2354cd58a9925a5d0a543b5503d80820dd"
+    },
+    {
+      "path": "res/已处理/QJPN628BIS.csv",
+      "bytes": 5602,
+      "sha256": "afba4a3e4f107e18257b8d51c272ed69986e3d9fcd7bfd65622f4ae58cd38d60"
+    },
+    {
+      "path": "res/EUR_JPY历史数据.csv",
+      "bytes": 101640,
+      "sha256": "8ea1c1cee6eb3eb9f308c58f7c050494ba1efb642c215dc10fc397e5d18dcc1f"
+    },
+    {
+      "path": "res/EUR_USD历史数据.csv",
+      "bytes": 101660,
+      "sha256": "346b78ad49d9fd20d40a09fa211cb0a1c450a459e6f612a4233c5147860bc13d"
+    },
+    {
+      "path": "res/GBP_USD历史数据.csv",
+      "bytes": 101594,
+      "sha256": "de556a6f0c12cfa25f8c091f68b4df12590eaf9ccba10d8aa87f1e6a3c598bd3"
+    },
+    {
+      "path": "res/JPY_GBP历史数据.csv",
+      "bytes": 115708,
+      "sha256": "eb53031993e37b888e61567ed255cb782a692ed2c760d4e5b3d543057a038898"
+    },
+    {
+      "path": "res/map",
+      "bytes": 26912402,
+      "sha256": "4e25002220e38a3c4cad1af3df6ff31597cf4736717a6c49d9f241b2719eb05d"
+    },
+    {
+      "path": "res/RBOB汽油期货历史数据.csv",
+      "bytes": 86370,
+      "sha256": "84df756c0dc789c9a60a4b836308b030fa6a2272d942479274be4755d71e48e0"
+    },
+    {
+      "path": "res/USD_JPY历史数据.csv",
+      "bytes": 102129,
+      "sha256": "49ae37cc5571d1f1c6f85376340db35e42c954d3425f046ac9c94eb2bb87863b"
+    },
+    {
+      "path": "res/WTI原油期货历史数据.csv",
+      "bytes": 107535,
+      "sha256": "c20cfee4ce34d1b0adc1d78df0e964134c6b02715ab08ebc221ec74a48c498a5"
     }
   ],
   "conventions": {
@@ -154,6 +284,12 @@
       "asset_id": "8802",
       "relation": "byte_identical_duplicate",
       "canonical_source_file": "8802历史数据.csv"
+    },
+    {
+      "source_file": "9502历史数据 (1).csv",
+      "asset_id": "9502",
+      "relation": "byte_identical_duplicate",
+      "canonical_source_file": "9502历史数据.csv"
     }
   ],
   "archive_members": [
@@ -176,7 +312,7 @@
   "quality_notes": [
     "股票源文件含两种收盘列：close(原表“收盘”)与adj_close(原表“调整后收盘”)；两者均保留，未自行重算复权因子，也未确认供应商复权方法。",
     "股票中文名文件的三菱电机/三菱汽车/三菱重工按名称与常见东证代码映射为6503/7211/7011，文件内无代码字段，属于名称推断映射。",
-    "三菱地产.csv与8802历史数据.csv字节完全一致，视为同一资产的重复文件，不重复计入14只资产。",
+    "三菱地产.csv与8802历史数据.csv、9502历史数据 (1).csv与9502历史数据.csv各自字节完全一致，视为同一资产的重复文件，不重复计入24只资产。",
     "三菱汽车文件仅覆盖1988-12-05至1991-12-30；其余13只多从1984-01-04开始；8058截止1991-12-24，其余多数1991-12-30。",
     "FRED文件只做日期/数值规范化；频率、单位、标题按series_id元数据标注，未做季节调整、通胀调整或频率转换。JPNRGDPR单位按FRED/PWT口径标注为2017不变价美元百万。",
     "World Bank archive 的 prices_monthly 以 commodity/unit 分行；indices_monthly 保留源表各分项指数水平，源表未在文件中注明基期。commodities.csv是包含2026年近期值的快照摘要，不能当作游戏历史时点数据。",
@@ -186,9 +322,9 @@
   "outputs": [
     {
       "path": "equities/ohlcv_daily.csv",
-      "bytes": 1471780,
-      "sha256": "8f6a1dcf735b41af3bfa8eaa4f705669ed0de20e538c69428150b81fd47d831f",
-      "rows": 26295,
+      "bytes": 2607925,
+      "sha256": "ab4650cd5764d785d9bafa03bd7a018f5a29e3494c59d4aa8f383c2d5f589919",
+      "rows": 45927,
       "columns": [
         "date",
         "asset_id",
@@ -205,9 +341,9 @@
     },
     {
       "path": "equities/assets.csv",
-      "bytes": 1742,
-      "sha256": "012ca07bcfbfec4b00bada82a37678d01a69e1d92e786326756e1cf4185d73e9",
-      "rows": 14,
+      "bytes": 2954,
+      "sha256": "3a563fe8fe015dda37cf8527e1d25038e841d51ea26217a55fc7c1f3882936bc",
+      "rows": 24,
       "columns": [
         "asset_id",
         "ticker",
@@ -225,9 +361,9 @@
     },
     {
       "path": "equities/aliases.csv",
-      "bytes": 130,
-      "sha256": "98378a11152e4b03ed28fcd6b2e982085512f1fc9d395d4ea59235e7a26be60c",
-      "rows": 1,
+      "bytes": 206,
+      "sha256": "d820b85731cade7ee55ea7608df8731652def70737ad81922836ce0e3087f7a9",
+      "rows": 2,
       "columns": [
         "source_file",
         "canonical_asset_id",
@@ -355,10 +491,83 @@
       "date_max": "2026-11-01"
     },
     {
+      "path": "futures/assets.csv",
+      "bytes": 1102,
+      "sha256": "5c3ad60c0a50b7c95d9b2cf0b1b03f6cc493b67f5b063d50d5ac4b8d3855adeb",
+      "rows": 8,
+      "columns": [
+        "contract_id",
+        "name",
+        "name_en",
+        "sector",
+        "unit",
+        "source_file",
+        "date_min",
+        "date_max",
+        "trading_days",
+        "has_volume"
+      ],
+      "date_min": null,
+      "date_max": null
+    },
+    {
+      "path": "futures/ohlcv_daily.csv",
+      "bytes": 488207,
+      "sha256": "f9521fcd4cf38562016d25dd7e18f28e15398d8320ad846425cfa609a749c119",
+      "rows": 11160,
+      "columns": [
+        "date",
+        "contract_id",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "change_pct"
+      ],
+      "date_min": "1984-01-03",
+      "date_max": "1990-12-31"
+    },
+    {
+      "path": "fx/pairs.csv",
+      "bytes": 565,
+      "sha256": "43c83436797e384a765b451b3220bb1411500cb00dbd914678bfcd6aa013a602",
+      "rows": 5,
+      "columns": [
+        "pair_id",
+        "code",
+        "name",
+        "unit",
+        "source_file",
+        "date_min",
+        "date_max",
+        "trading_days"
+      ],
+      "date_min": null,
+      "date_max": null
+    },
+    {
+      "path": "fx/ohlcv_daily.csv",
+      "bytes": 455859,
+      "sha256": "da8874245b116c6af903c708a37a6ff64720e6e144631c113b43adb45c55489f",
+      "rows": 9002,
+      "columns": [
+        "date",
+        "pair_id",
+        "open",
+        "high",
+        "low",
+        "close",
+        "change_pct"
+      ],
+      "date_min": "1984-01-03",
+      "date_max": "1990-12-31"
+    },
+    {
       "path": "source_inventory.csv",
-      "bytes": 2587,
-      "sha256": "e4abee637483beaacfa54c4f438c6c5759e67dca13f1e2160bba3a121529f9b8",
-      "rows": 25,
+      "bytes": 5344,
+      "sha256": "072a28110e97f307b2f0d41153a98730693a2338ad3f719f2da8fd62feb51d9f",
+      "rows": 51,
       "columns": [
         "source_file",
         "dataset",
