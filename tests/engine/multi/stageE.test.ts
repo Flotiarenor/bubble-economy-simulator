@@ -32,7 +32,7 @@ function loadDefaultMultiEntry(search = ''): { Game: any; EngineMulti: any; Engi
 }
 
 beforeAll(async () => {
-  const runtimePath = resolve(root, 'public/engine-v2/runtime.js');
+  const runtimePath = resolve(root, 'js/engine-runtime.js');
   if (existsSync(runtimePath)) {
     runtimeCode = readFileSync(runtimePath, 'utf8');
   } else {
@@ -66,7 +66,7 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
       expect(html, retired).not.toContain(retired);
     }
     for (const required of [
-      'engine-v2/runtime.js',
+      'js/engine-runtime.js',
       'js/engineV2Mode.js',
       'js/overviewMultiSource.js',
       'js/overviewSource.js',
