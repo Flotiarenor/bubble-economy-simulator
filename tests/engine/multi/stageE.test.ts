@@ -17,6 +17,7 @@ function loadDefaultMultiEntry(search = ''): { Game: any; EngineMulti: any; Engi
   // Exact script list loaded by index.html (ZERO legacy engine scripts).
   const files = [
     'js/overviewMacroData.js',
+    'js/overviewHistoryData.js',
     'js/engineV2Mode.js',
     'js/overviewMultiSource.js',
     'js/overviewV2Source.js',
@@ -69,6 +70,7 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     for (const required of [
       'js/engine-runtime.js',
       'js/overviewMacroData.js',
+      'js/overviewHistoryData.js',
       'js/engineV2Mode.js',
       'js/overviewMultiSource.js',
       'js/overviewSource.js',
@@ -124,19 +126,44 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(SRC.getAssets(state)).toHaveLength(47);
     expect(SRC.getAsset(state, '7211')).toBeNull();
     expect(SRC.getAsset(state, '8058')).toMatchObject({ name: '三菱商事', sector: '综合商社' });
-    expect(SRC.getPeriods(state)).toEqual([{ id: '1M', label: '月线', kind: 'candle' }]);
+    expect(SRC.getPeriods(state)).toEqual([
+      { id: '1d', label: '日线', kind: 'candle' },
+      { id: '1w', label: '周线', kind: 'candle' },
+      { id: '1M', label: '月线', kind: 'candle' },
+    ]);
+    expect(SRC.getDefaultPeriod()).toBe('1d');
 
-    // Read-only macro/commodity/FX series reveal strictly up to current turn (no future spoilers).
+    // Opening turn (1985-01) includes full 1984 real daily/weekly/monthly history without spoiling future months.
+    const daily8058 = SRC.getSeries(state, '8058', '1d');
+    expect(daily8058.available).toBe(true);
+    expect(daily8058.bars.length).toBeGreaterThan(200);
+    expect(daily8058.bars[0].time.startsWith('1984-01')).toBe(true);
+    expect(daily8058.bars[daily8058.bars.length - 1].time).toBe('1985-01-01');
+    expect(daily8058.bars.some((b: any) => b.time >= '1985-01-02')).toBe(false);
+
+    const weekly8058 = SRC.getSeries(state, '8058', '1w');
+    expect(weekly8058.available).toBe(true);
+    expect(weekly8058.bars.length).toBeGreaterThan(45);
+
+    const monthly8058 = SRC.getSeries(state, '8058', '1M');
+    expect(monthly8058.available).toBe(true);
+    // 12 months of 1984 prologue + current 1985-01 = 13 monthly bars
+    expect(monthly8058.bars).toHaveLength(13);
+    expect(monthly8058.bars[0].time).toBe('1984-01-01');
+    expect(monthly8058.bars[12].time).toBe('1985-01-01');
+
+    // Read-only macro/commodity/FX series also include full 1984 prologue (12 + 1 = 13 bars at turn 0).
     const oilT0 = SRC.getSeries(state, 'CMD-OIL', '1M');
     expect(oilT0.available).toBe(true);
-    expect(oilT0.bars).toHaveLength(1);
-    expect(oilT0.bars[0].time).toBe('1985-01-01');
-    expect(oilT0.bars[0].close).toBeGreaterThan(20);
+    expect(oilT0.bars).toHaveLength(13);
+    expect(oilT0.bars[0].time).toBe('1984-01-01');
+    expect(oilT0.bars[12].time).toBe('1985-01-01');
+    expect(oilT0.bars[12].close).toBeGreaterThan(20);
 
     const fxT0 = SRC.getSeries(state, 'FX-USDJPY', '1M');
     expect(fxT0.available).toBe(true);
-    expect(fxT0.bars).toHaveLength(1);
-    expect(fxT0.bars[0].close).toBeGreaterThan(240);
+    expect(fxT0.bars).toHaveLength(13);
+    expect(fxT0.bars[12].close).toBeGreaterThan(240);
 
     const policyT0 = SRC.getSeries(state, 'CR-POLICY', '1M');
     expect(policyT0.available).toBe(true);

@@ -7,8 +7,12 @@
   // Money unit conversion (yen -> 万元) is display-only; engine truth stays yen.
   var SRC = {};
   var PROVIDER = 'Game.engineMulti';
-  var PERIODS = [{ id: '1M', label: '月线', kind: 'candle' }];
-  var PERIOD_IDS = ['1M'];
+  var PERIODS = [
+    { id: '1d', label: '日线', kind: 'candle' },
+    { id: '1w', label: '周线', kind: 'candle' },
+    { id: '1M', label: '月线', kind: 'candle' }
+  ];
+  var PERIOD_IDS = ['1d', '1w', '1M'];
   var TABS = [
     { id: 'stocks', label: '股票' },
     { id: 'land', label: '地产' },
@@ -16,10 +20,8 @@
     { id: 'fx', label: '外汇' },
     { id: 'credit', label: '信贷' }
   ];
-  var SOURCE_NOTE = '模拟行情 · 多资产冻结参考路径（非真实历史）｜结算价月线，高低为开收区间，不是真实盘中高低；'
-    + '开=上月实际收盘（首月为参考起点），已结算月=引擎收盘，当前月=最新游戏价；'
-    + '成交量/额为引擎未提供字段，图内显示0';
-  var MACRO_SOURCE_NOTE = '真实历史宏观/大宗/外汇参考数据（仅展示，不参与撮合交易与存档）｜月度收盘折算为开收区间，按当前游戏回合逐步揭示，不剧透未来';
+  var SOURCE_NOTE = '真实历史前置行情（1984年起）+ 新引擎月度结算｜日/周线来自历史真实日频 OHLCV 聚合（仅展示，不参与撮合与追保），严格截断至当前游戏回合，不剧透未来';
+  var MACRO_SOURCE_NOTE = '真实历史宏观/大宗/外汇月度数据（含1984年全年历史，仅展示，不参与交易与存档）｜按当前游戏回合逐步揭示，不剧透未来';
 
   var STOCK_SECTORS = {
     'S-001': '综合商社',
@@ -332,7 +334,204 @@
     return null;
   }
 
-  function buildBars(state, key) {
+  function historyPack() {
+    var pack = G.overviewHistoryData;
+    return pack && Array.isArray(pack.dates) && pack.equities ? pack : null;
+  }
+
+  function mondayOf(dateStr) {
+    var parts = dateStr.split('-');
+    var dt = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+    var day = dt.getUTCDay();
+    var diff = day === 0 ? -6 : 1 - day;
+    dt.setUTCDate(dt.getUTCDate() + diff);
+    return dt.getUTCFullYear() + '-' + pad2(dt.getUTCMonth() + 1) + '-' + pad2(dt.getUTCDate());
+  }
+
+  function aggregateBars(dailyBars, keyFn) {
+    var out = [];
+    var current = null;
+    for (var i = 0; i < dailyBars.length; i++) {
+      var b = dailyBars[i];
+      var bucketKey = keyFn(b.time);
+      if (!current || current._bucket !== bucketKey) {
+        if (current) {
+          delete current._bucket;
+          out.push(current);
+        }
+        current = {
+          _bucket: bucketKey,
+          time: bucketKey,
+          open: b.open,
+          high: b.high,
+          low: b.low,
+          close: b.close,
+          volume: b.volume || 0,
+          turnover: b.turnover || 0,
+          settled: b.settled,
+          engineMulti: true
+        };
+      } else {
+        if (b.high > current.high) current.high = b.high;
+        if (b.low < current.low) current.low = b.low;
+        current.close = b.close;
+        current.volume += (b.volume || 0);
+        current.turnover += (b.turnover || 0);
+        current.settled = current.settled && b.settled;
+      }
+    }
+    if (current) {
+      delete current._bucket;
+      out.push(current);
+    }
+    return out;
+  }
+
+  function maxSettledYmFor(state) {
+    var settledCount = (state.reports || []).length;
+    if (settledCount <= 0) return '1984-12';
+    return monthLabelFor(state.scenario, settledCount - 1);
+  }
+
+  function buildEquityDailyBars(state, assetKey, view) {
+    var pack = historyPack();
+    if (!pack || !pack.equities[assetKey]) return null;
+    var dates = pack.dates;
+    var rows = pack.equities[assetKey];
+    var maxYm = maxSettledYmFor(state);
+    var bars = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var d = dates[r[0]];
+      if (d.slice(0, 7) > maxYm) break;
+      var vol = r[5] || 0;
+      bars.push({
+        time: d,
+        open: r[1],
+        high: r[2],
+        low: r[3],
+        close: r[4],
+        volume: vol,
+        turnover: Math.round(vol * r[4]),
+        settled: true,
+        engineMulti: true
+      });
+    }
+    if (!state.ended) {
+      var livePrice = currentValueForKey(state, view, assetKey);
+      if (livePrice != null) {
+        var liveTime = monthTimeFor(state.scenario, state.turnIndex);
+        var prevClose = bars.length ? bars[bars.length - 1].close : livePrice;
+        if (!bars.length || bars[bars.length - 1].time < liveTime) {
+          bars.push({
+            time: liveTime,
+            open: prevClose,
+            high: Math.max(prevClose, livePrice),
+            low: Math.min(prevClose, livePrice),
+            close: livePrice,
+            volume: 0,
+            turnover: 0,
+            settled: false,
+            engineMulti: true
+          });
+        }
+      }
+    }
+    return bars.length ? bars : null;
+  }
+
+  function buildIndexDailyBars(state, view) {
+    var pack = historyPack();
+    if (!pack || state.scenarioId !== 'real-japan72-v1') return null;
+    var dates = pack.dates;
+    var maxYm = maxSettledYmFor(state);
+    var assets = state.scenario.assets || [];
+    // Build per-date index accumulator across listed stocks with real history
+    var byDateIdx = {};
+    var usedIndices = [];
+    for (var a = 0; a < assets.length; a++) {
+      var asset = assets[a];
+      var rows = pack.equities[asset.id];
+      if (!rows || !rows.length) continue;
+      var base = asset.initialReferencePriceYen > 0 ? asset.initialReferencePriceYen : 1;
+      var w = asset.indexWeightBp;
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        var dIdx = row[0];
+        var d = dates[dIdx];
+        if (d.slice(0, 7) > maxYm) break;
+        var acc = byDateIdx[dIdx];
+        if (!acc) {
+          acc = { w: 0, o: 0, h: 0, l: 0, c: 0, v: 0, t: 0 };
+          byDateIdx[dIdx] = acc;
+          usedIndices.push(dIdx);
+        }
+        acc.w += w;
+        acc.o += (w * row[1]) / base;
+        acc.h += (w * row[2]) / base;
+        acc.l += (w * row[3]) / base;
+        acc.c += (w * row[4]) / base;
+        acc.v += (row[5] || 0);
+        acc.t += Math.round((row[5] || 0) * row[4]);
+      }
+    }
+    if (!usedIndices.length) return null;
+    usedIndices.sort(function (x, y) { return x - y; });
+    var bars = [];
+    for (var i = 0; i < usedIndices.length; i++) {
+      var idx = usedIndices[i];
+      var item = byDateIdx[idx];
+      if (!item || item.w <= 0) continue;
+      var scale = 10000 / item.w;
+      var o = Math.round(item.o * scale);
+      var h = Math.round(item.h * scale);
+      var l = Math.round(item.l * scale);
+      var c = Math.round(item.c * scale);
+      bars.push({
+        time: dates[idx],
+        open: o,
+        high: Math.max(h, o, c),
+        low: Math.min(l, o, c),
+        close: c,
+        volume: item.v,
+        turnover: item.t,
+        settled: true,
+        engineMulti: true
+      });
+    }
+    if (!state.ended) {
+      var liveIdx = view.stockIndexPoints;
+      var liveTime = monthTimeFor(state.scenario, state.turnIndex);
+      var prevClose = bars.length ? bars[bars.length - 1].close : liveIdx;
+      if (!bars.length || bars[bars.length - 1].time < liveTime) {
+        bars.push({
+          time: liveTime,
+          open: prevClose,
+          high: Math.max(prevClose, liveIdx),
+          low: Math.min(prevClose, liveIdx),
+          close: liveIdx,
+          volume: 0,
+          turnover: 0,
+          settled: false,
+          engineMulti: true
+        });
+      }
+    }
+    return bars;
+  }
+
+  function build1984PrologueMonthly(state, key, view) {
+    var daily = key === 'index'
+      ? buildIndexDailyBars(state, view)
+      : buildEquityDailyBars(state, key, view);
+    if (!daily || !daily.length) return [];
+    var only1984 = daily.filter(function (b) { return b.time < '1985-01-01'; });
+    if (!only1984.length) return [];
+    return aggregateBars(only1984, function (d) { return d.slice(0, 7) + '-01'; });
+  }
+
+  function buildBars(state, key, periodId) {
+    var period = periodId || '1d';
     var view = viewOf(state);
     var reports = state.reports || [];
     var count = reports.length + (state.ended ? 0 : 1);
@@ -361,40 +560,61 @@
         });
         prevRate = rate;
       }
-      return { bars: bars, view: view, isMacro: false };
+      return { bars: bars, view: view, isMacro: false, hasVolume: false };
     }
 
     var macro = findMacroSeries(key);
     if (macro && Array.isArray(macro.values) && macro.values.length > 1) {
-      var maxMacro = Math.min(count, macro.values.length - 1);
-      for (i = 0; i < maxMacro; i++) {
+      var pack = G.overviewMacroData || {};
+      var prologueMonths = typeof pack.prologueMonths === 'number' ? pack.prologueMonths : 0;
+      var months = Array.isArray(pack.months) ? pack.months : [];
+      var totalVisible = Math.min(prologueMonths + count, macro.values.length - 1);
+      for (i = 0; i < totalVisible; i++) {
         var mOpen = macro.values[i];
         var mClose = macro.values[i + 1];
+        var mLabel = months[i + 1] || monthLabelFor(state.scenario, i - prologueMonths);
         bars.push({
-          time: monthTimeFor(state.scenario, i),
-          monthIndex: i,
-          monthLabel: monthLabelFor(state.scenario, i),
+          time: mLabel + '-01',
+          monthIndex: i - prologueMonths,
+          monthLabel: mLabel,
           open: mOpen,
           high: Math.max(mOpen, mClose),
           low: Math.min(mOpen, mClose),
           close: mClose,
           volume: 0,
           turnover: 0,
-          settled: i < reports.length,
+          settled: i < prologueMonths + reports.length,
           engineMulti: true,
           readOnlyMacro: true
         });
       }
-      return { bars: bars, view: view, isMacro: true };
+      return { bars: bars, view: view, isMacro: true, hasVolume: false };
     }
 
     var stockAsset = findScenarioAsset(state, key);
     if (stockAsset && !isAssetListed(stockAsset, state)) return null;
     var startTurn = stockAsset && typeof stockAsset.ipoTurnIndex === 'number' ? stockAsset.ipoTurnIndex : 0;
 
+    // Daily & weekly real OHLCV for real stocks and stock index
+    if (period === '1d' || period === '1w') {
+      var daily = key === 'index'
+        ? buildIndexDailyBars(state, view)
+        : buildEquityDailyBars(state, key, view);
+      if (daily && daily.length) {
+        var outBars = period === '1w' ? aggregateBars(daily, mondayOf) : daily;
+        return { bars: outBars, view: view, isMacro: false, hasVolume: true };
+      }
+    }
+
+    // Monthly (1M) or fallback for land/legacy stocks: prepend 1984 real prologue when available
+    var prologue = (key === 'index' || stockAsset) && startTurn === 0
+      ? build1984PrologueMonthly(state, key, view)
+      : [];
+    for (i = 0; i < prologue.length; i++) bars.push(prologue[i]);
+
     var start = initialValueForKey(state, key);
     if (start == null) return null;
-    var prevClose = start;
+    var prevClose = bars.length ? bars[bars.length - 1].close : start;
 
     for (i = startTurn; i < count; i++) {
       var settled = i < reports.length;
@@ -402,7 +622,7 @@
         ? reportValueForKey(state, reports[i], key)
         : currentValueForKey(state, view, key);
       if (close == null) close = prevClose;
-      var open = i === startTurn ? start : prevClose;
+      var open = i === startTurn ? prevClose : prevClose;
       var high = Math.max(open, close);
       var low = Math.min(open, close);
       bars.push({
@@ -421,7 +641,7 @@
       prevClose = close;
     }
 
-    return { bars: bars, view: view, isMacro: false };
+    return { bars: bars, view: view, isMacro: false, hasVolume: prologue.length > 0 };
   }
 
   function movingAverage(bars, n) {
@@ -496,7 +716,7 @@
   };
 
   SRC.getDefaultPeriod = function () {
-    return '1M';
+    return '1d';
   };
 
   SRC.getDefaultAsset = function (state, tab) {
@@ -508,7 +728,10 @@
   };
 
   SRC.getVisibleBars = function (periodId) {
-    return periodId === '1M' ? 72 : 0;
+    if (periodId === '1d') return 110;
+    if (periodId === '1w') return 60;
+    if (periodId === '1M') return 72;
+    return 0;
   };
 
   SRC.getAssets = function (state) {
@@ -522,8 +745,9 @@
   };
 
   SRC.getSeries = function (state, key, periodId) {
-    var period = periodId || '1M';
-    if (!isMultiState(state) || period !== '1M') {
+    var period = periodId || '1d';
+    var knownPeriod = PERIOD_IDS.indexOf(period) >= 0;
+    if (!isMultiState(state) || !knownPeriod) {
       return {
         available: false,
         assetKey: key,
@@ -536,7 +760,7 @@
         engineV2: true
       };
     }
-    var built = buildBars(state, key);
+    var built = buildBars(state, key, period);
     if (!built) {
       return {
         available: false,
@@ -553,12 +777,12 @@
     return {
       available: true,
       assetKey: key,
-      period: '1M',
+      period: period,
       kind: 'candle',
       bars: built.bars,
       count: built.bars.length,
       sourceNote: built.isMacro ? MACRO_SOURCE_NOTE : SOURCE_NOTE,
-      badgeLabel: built.isMacro ? '真实历史参考（只读）' : '固定参考路径（模拟）',
+      badgeLabel: built.isMacro ? '真实历史参考（只读）' : '1984前置 + 真实历史',
       engineMulti: true,
       engineV2: true
     };

@@ -5,3 +5,4 @@ data/manifest.json text eol=lf
 public/engine-v2/runtime.js -text
 js/engine-runtime.js -text
 js/overviewMacroData.js -text
+js/overviewHistoryData.js -text

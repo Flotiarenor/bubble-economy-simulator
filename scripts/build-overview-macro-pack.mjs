@@ -1,18 +1,21 @@
-// Deterministic offline builder for read-only macro/commodity/FX overview display data.
-// Reads ONLY from committed normalized CSVs under data/curated/ (1984-12..1990-12)
-// and emits js/overviewMacroData.js for direct file:// and Vite browser loading.
-// Never mutates engine state and is strictly presentation-only (except as historical reference).
+// Deterministic offline builder for read-only overview historical display data.
+// Reads ONLY from committed normalized CSVs under data/curated/ and emits:
+//   1. js/overviewMacroData.js   (1983-12..1990-12 monthly commodities/FX/BOJ/JGB/CPI; includes full 1984 prologue)
+//   2. js/overviewHistoryData.js (1984-01..1990-12 compact daily OHLCV for 24 curated Japanese equities)
+// Both files are classic scripts for direct file:// and Vite loading, strictly presentation-only.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CURATED = join(ROOT, 'data', 'curated');
-const OUT = join(ROOT, 'js', 'overviewMacroData.js');
+const MACRO_OUT = join(ROOT, 'js', 'overviewMacroData.js');
+const EQUITY_OUT = join(ROOT, 'js', 'overviewHistoryData.js');
 
-// 1984-12 (index 0: prologue/open anchor) + 1985-01..1990-12 (indices 1..72: 72 game months).
-const MONTHS = ['1984-12'];
-for (let y = 1985; y <= 1990; y += 1) {
+// 1983-12 (index 0: open anchor for 1984-01) + 1984-01..1984-12 (12 prologue months) + 1985-01..1990-12 (72 game months)
+const PROLOGUE_MONTHS = 12;
+const MONTHS = ['1983-12'];
+for (let y = 1984; y <= 1990; y += 1) {
   for (let m = 1; m <= 12; m += 1) {
     MONTHS.push(`${y}-${String(m).padStart(2, '0')}`);
   }
@@ -53,14 +56,16 @@ function round3(n) {
   return Math.round(n * 1000) / 1000;
 }
 
-// 1. Commodities: indices_monthly.csv (total index) + prices_monthly.csv
+// ---------------------------------------------------------------------------
+// Part 1: Macro, Commodities, FX (1983-12..1990-12 monthly)
+// ---------------------------------------------------------------------------
 const commodityTargets = [
-  { key: 'CMD-OIL', id: 'crude_oil_average', code: 'OIL', name: '国际原油均价', sector: '能源', category: '大宗商品（只读展示）', unit: '美元/桶', digits: 2 },
-  { key: 'CMD-GOLD', id: 'gold', code: 'XAU', name: '现货黄金', sector: '贵金属', category: '大宗商品（只读展示）', unit: '美元/盎司', digits: 2 },
-  { key: 'CMD-SILVER', id: 'silver', code: 'XAG', name: '现货白银', sector: '贵金属', category: '大宗商品（只读展示）', unit: '美元/盎司', digits: 2 },
-  { key: 'CMD-COPPER', id: 'copper', code: 'HG', name: '精炼铜', sector: '基本金属', category: '大宗商品（只读展示）', unit: '美元/吨', digits: 2 },
-  { key: 'CMD-ALUM', id: 'aluminum', code: 'ALI', name: '电解铝', sector: '基本金属', category: '大宗商品（只读展示）', unit: '美元/吨', digits: 2 },
-  { key: 'CMD-LNG', id: 'liquefied_natural_gas_japan', code: 'LNG-JP', name: '日本液化天然气', sector: '能源', category: '大宗商品（只读展示）', unit: '美元/百万英热', digits: 2 },
+  { key: 'CMD-OIL', id: 'crude_oil_average', code: 'OIL', name: '国际原油均价', sector: '能源', category: '大宗商品（只读展示）', unit: '美元/桶' },
+  { key: 'CMD-GOLD', id: 'gold', code: 'XAU', name: '现货黄金', sector: '贵金属', category: '大宗商品（只读展示）', unit: '美元/盎司' },
+  { key: 'CMD-SILVER', id: 'silver', code: 'XAG', name: '现货白银', sector: '贵金属', category: '大宗商品（只读展示）', unit: '美元/盎司' },
+  { key: 'CMD-COPPER', id: 'copper', code: 'HG', name: '精炼铜', sector: '基本金属', category: '大宗商品（只读展示）', unit: '美元/吨' },
+  { key: 'CMD-ALUM', id: 'aluminum', code: 'ALI', name: '电解铝', sector: '基本金属', category: '大宗商品（只读展示）', unit: '美元/吨' },
+  { key: 'CMD-LNG', id: 'liquefied_natural_gas_japan', code: 'LNG-JP', name: '日本液化天然气', sector: '能源', category: '大宗商品（只读展示）', unit: '美元/百万英热' },
 ];
 
 const commodityById = new Map(commodityTargets.map((item) => [item.id, new Map()]));
@@ -73,8 +78,7 @@ const commodityById = new Map(commodityTargets.map((item) => [item.id, new Map()
     const cols = parseCsvLine(line);
     const ym = cols[dateIdx]?.slice(0, 7);
     if (!ym || !MONTH_SET.has(ym)) continue;
-    const id = cols[idIdx];
-    const bucket = commodityById.get(id);
+    const bucket = commodityById.get(cols[idIdx]);
     if (!bucket) continue;
     const val = Number(cols[priceIdx]);
     if (Number.isFinite(val)) bucket.set(ym, round2(val));
@@ -87,7 +91,7 @@ const cmdTotalIndex = new Map();
   const dateIdx = headers.indexOf('date');
   const totalIdx = headers.indexOf('total');
   for (const line of lines) {
-    const cols = line.split(',');
+    const cols = parseCsvLine(line);
     const ym = cols[dateIdx]?.slice(0, 7);
     if (!ym || !MONTH_SET.has(ym)) continue;
     const val = Number(cols[totalIdx]);
@@ -95,7 +99,6 @@ const cmdTotalIndex = new Map();
   }
 }
 
-// 2. Macro observations: EXJPUS (USD/JPY), INTDSRJPM193N (BOJ discount rate), JPNCPALTT01IXNBM (Japan CPI)
 const macroMaps = {
   EXJPUS: new Map(),
   INTDSRJPM193N: new Map(),
@@ -114,7 +117,6 @@ const macroMaps = {
   }
 }
 
-// 3. JGB daily yield curve: take last available trading day of each month for 9Y (full 1984-1990 coverage) and 2Y
 const jgb9y = new Map();
 const jgb2y = new Map();
 {
@@ -151,7 +153,6 @@ const usdJpySeries = materialize(macroMaps.EXJPUS, 'EXJPUS');
 const jpy100Series = usdJpySeries.map((rate) => round3(100 / rate));
 
 const seriesDefs = [
-  // Commodities tab
   {
     key: 'CMD-IDX',
     group: 'commodities',
@@ -180,7 +181,6 @@ const seriesDefs = [
     source: 'World Bank Pink Sheet (curated)',
     values: materialize(commodityById.get(item.id), item.key),
   })),
-  // FX tab
   {
     key: 'FX-USDJPY',
     group: 'fx',
@@ -209,7 +209,6 @@ const seriesDefs = [
     source: 'Derived from FRED EXJPUS',
     values: jpy100Series,
   },
-  // Credit / Macro Rates tab (historical benchmarks; CR-POLICY is computed live from engine state)
   {
     key: 'CR-BOJ',
     group: 'credit',
@@ -268,20 +267,80 @@ const seriesDefs = [
   },
 ];
 
-const payload = {
-  version: 'macro-pack-v1',
+const macroPayload = {
+  version: 'macro-pack-v2',
+  prologueMonths: PROLOGUE_MONTHS,
   months: MONTHS,
   series: seriesDefs,
 };
 
-const js = [
+const macroJs = [
   '/* Generated from data/curated/ by scripts/build-overview-macro-pack.mjs. Do not edit by hand. */',
   '(function (G) {',
   "  'use strict';",
-  '  G.overviewMacroData = ' + JSON.stringify(payload) + ';',
+  '  G.overviewMacroData = ' + JSON.stringify(macroPayload) + ';',
   '})(window.Game = window.Game || {});',
   '',
 ].join('\n');
 
-writeFileSync(OUT, js, 'utf8');
-console.log(`Wrote ${OUT} (${Buffer.byteLength(js, 'utf8')} bytes, ${seriesDefs.length} series, ${MONTHS.length} months)`);
+writeFileSync(MACRO_OUT, macroJs, 'utf8');
+
+// ---------------------------------------------------------------------------
+// Part 2: Real 24 Equities Daily OHLCV (1984-01-04..1990-12-30, nominal close)
+// Compact representation: shared sorted dates[] + per-asset flat tuples [dateIdx, o, h, l, c, v]
+// ---------------------------------------------------------------------------
+const dateIndexMap = new Map();
+const dates = [];
+const perAsset = {};
+{
+  const { lines } = parseCsvLines('equities/ohlcv_daily.csv');
+  const rawRows = [];
+  for (const line of lines) {
+    const cols = line.split(',');
+    const date = cols[0];
+    if (date < '1984-01-01' || date > '1990-12-31') continue;
+    rawRows.push(cols);
+    if (!dateIndexMap.has(date)) {
+      dateIndexMap.set(date, 0);
+      dates.push(date);
+    }
+  }
+  dates.sort();
+  for (let i = 0; i < dates.length; i += 1) {
+    dateIndexMap.set(dates[i], i);
+  }
+  for (const cols of rawRows) {
+    const dateIdx = dateIndexMap.get(cols[0]);
+    const id = cols[1];
+    const open = round2(Number(cols[2]));
+    const high = round2(Number(cols[3]));
+    const low = round2(Number(cols[4]));
+    const close = round2(Number(cols[5]));
+    const volume = Math.max(0, Math.round(Number(cols[7]) || 0));
+    if (!perAsset[id]) perAsset[id] = [];
+    perAsset[id].push([dateIdx, open, high, low, close, volume]);
+  }
+  for (const id of Object.keys(perAsset)) {
+    perAsset[id].sort((a, b) => a[0] - b[0]);
+  }
+}
+
+const equityPayload = {
+  version: 'equity-history-v1',
+  dates,
+  equities: perAsset,
+};
+
+const equityJs = [
+  '/* Generated from data/curated/equities/ohlcv_daily.csv by scripts/build-overview-macro-pack.mjs. Do not edit by hand. */',
+  '(function (G) {',
+  "  'use strict';",
+  '  G.overviewHistoryData = ' + JSON.stringify(equityPayload) + ';',
+  '})(window.Game = window.Game || {});',
+  '',
+].join('\n');
+
+writeFileSync(EQUITY_OUT, equityJs, 'utf8');
+
+console.log(`Wrote ${MACRO_OUT} (${Buffer.byteLength(macroJs, 'utf8')} bytes, ${seriesDefs.length} macro series, ${MONTHS.length} months)`);
+console.log(`Wrote ${EQUITY_OUT} (${Buffer.byteLength(equityJs, 'utf8')} bytes, ${Object.keys(perAsset).length} equities, ${dates.length} trading days)`);
