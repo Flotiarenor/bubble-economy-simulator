@@ -23,11 +23,23 @@
     parcelMeshes: {},
     parcelMeshList: [],
     pinEls: {},
+    pinVisible: {},
+    pinZ: {},
+    pinXY: {},
     landById: {},
     selectedId: null,
     hoveredId: null,
     onSelect: null,
     rafId: 0,
+    inRenderLoop: false,
+    active: false,
+    needsRender: false,
+    interacting: false,
+    idleFrames: 0,
+    lastCamSig: '',
+    lastHoverTs: 0,
+    viewportW: 800,
+    viewportH: 520,
     resizeObserver: null,
     pointerDownPos: null
   };
@@ -213,6 +225,7 @@
       u.uWallM.value.set(pal[2]);
       u.uWallR.value.set(pal[3]);
     }
+    requestRender();
   }
 
   function rebuildPinContent() {
@@ -231,8 +244,8 @@
 
   function updatePinsProjection() {
     if (!state.camera || !state.manifest || !state.hostEl) return;
-    var w = state.hostEl.clientWidth;
-    var h = state.hostEl.clientHeight;
+    var w = state.viewportW;
+    var h = state.viewportH;
     if (!w || !h) return;
 
     var THREE = state.THREE;
@@ -248,46 +261,106 @@
       if (!el) continue;
       var info = state.landById[p.id];
       if (!info) {
-        el.style.display = 'none';
+        if (state.pinVisible[p.id] !== false) { el.style.display = 'none'; state.pinVisible[p.id] = false; }
         continue;
       }
       var isSelected = p.id === state.selectedId;
       var isOwned = !!info.owned;
       var showWhenFar = isSelected || isOwned || !!FAR_VISIBLE_IDS[p.id];
       if (viewDist > 12500 && !showWhenFar) {
-        el.style.display = 'none';
+        if (state.pinVisible[p.id] !== false) { el.style.display = 'none'; state.pinVisible[p.id] = false; }
         continue;
       }
 
       v.set(p.cx, Math.max(18, (p.topY || 24) + 18), p.cz);
       v.project(state.camera);
       if (v.z > 1 || v.z < -1 || v.x < -1.08 || v.x > 1.08 || v.y < -1.08 || v.y > 1.08) {
-        el.style.display = 'none';
+        if (state.pinVisible[p.id] !== false) { el.style.display = 'none'; state.pinVisible[p.id] = false; }
         continue;
       }
-      var sx = (v.x * 0.5 + 0.5) * w;
-      var sy = (-v.y * 0.5 + 0.5) * h;
-      el.style.display = '';
-      el.style.transform = 'translate3d(' + Math.round(sx) + 'px,' + Math.round(sy) + 'px,0) translate(-50%,-100%)';
-      el.style.zIndex = isSelected ? '30' : (isOwned ? '20' : '10');
+      var sx = Math.round((v.x * 0.5 + 0.5) * w);
+      var sy = Math.round((-v.y * 0.5 + 0.5) * h);
+      if (state.pinVisible[p.id] !== true) { el.style.display = ''; state.pinVisible[p.id] = true; }
+      var xyKey = sx + ',' + sy;
+      if (state.pinXY[p.id] !== xyKey) {
+        state.pinXY[p.id] = xyKey;
+        el.style.transform = 'translate3d(' + sx + 'px,' + sy + 'px,0) translate(-50%,-100%)';
+      }
+      var zStr = isSelected ? '30' : (isOwned ? '20' : '10');
+      if (state.pinZ[p.id] !== zStr) {
+        state.pinZ[p.id] = zStr;
+        el.style.zIndex = zStr;
+      }
+    }
+  }
+
+  function stopLoop() {
+    if (state.rafId) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+    }
+  }
+
+  function requestRender() {
+    state.needsRender = true;
+    state.idleFrames = 0;
+    // Never schedule a second rAF while already inside renderLoop or if one is pending
+    if (state.inRenderLoop || !state.active || !state.initialized || state.rafId) return;
+    state.rafId = requestAnimationFrame(renderLoop);
+  }
+
+  function setActive(active) {
+    var next = !!active;
+    if (state.active === next) return;
+    state.active = next;
+    if (!next) {
+      stopLoop();
+      state.interacting = false;
+    } else if (state.initialized) {
+      requestRender();
     }
   }
 
   function renderLoop() {
-    state.rafId = requestAnimationFrame(renderLoop);
-    if (!state.renderer || !state.scene || !state.camera) return;
-    if (state.controls) state.controls.update();
-    state.renderer.render(state.scene, state.camera);
-    updatePinsProjection();
+    state.rafId = 0;
+    if (!state.active || !state.renderer || !state.scene || !state.camera) return;
+    state.inRenderLoop = true;
+    try {
+      if (state.controls) state.controls.update();
+      var p = state.camera.position;
+      var t = state.controls ? state.controls.target : { x: 0, y: 0, z: 0 };
+      var sig = Math.round(p.x * 100) + ',' + Math.round(p.y * 100) + ',' + Math.round(p.z * 100)
+        + '|' + Math.round(t.x * 100) + ',' + Math.round(t.y * 100) + ',' + Math.round(t.z * 100);
+      var moved = sig !== state.lastCamSig;
+      state.lastCamSig = sig;
+
+      if (moved || state.needsRender || state.interacting) {
+        state.renderer.render(state.scene, state.camera);
+        updatePinsProjection();
+        state.needsRender = false;
+        state.idleFrames = 0;
+      } else {
+        state.idleFrames++;
+      }
+    } finally {
+      state.inRenderLoop = false;
+    }
+    // Single-instance rAF guard: stay warm ~2s for smooth damping, then sleep at 0% GPU
+    if (!state.rafId && state.active && (state.interacting || moved || state.idleFrames < 120)) {
+      state.rafId = requestAnimationFrame(renderLoop);
+    }
   }
 
   function resizeToHost() {
     if (!state.hostEl || !state.renderer || !state.camera) return;
     var w = state.hostEl.clientWidth || 800;
     var h = state.hostEl.clientHeight || 520;
+    state.viewportW = w;
+    state.viewportH = h;
     state.camera.aspect = w / h;
     state.camera.updateProjectionMatrix();
     state.renderer.setSize(w, h, false);
+    requestRender();
   }
 
   function attachDom(hostEl, overlayEl) {
@@ -330,6 +403,7 @@
     state.controls.target.set(p.cx, Math.min(30, topY * 0.35), p.cz);
     state.camera.position.set(p.cx - 420, Math.max(720, topY * 3.5 + 520), p.cz + 1100);
     state.controls.update();
+    requestRender();
   }
 
   function flyPreset(presetKey) {
@@ -339,6 +413,7 @@
     state.controls.target.set(pt.x, 0, pt.z);
     state.camera.position.set(pt.x + preset.dx, preset.dy, pt.z + preset.dz);
     state.controls.update();
+    requestRender();
   }
 
   function setLoadingText(hostEl, text) {
@@ -400,6 +475,7 @@
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       renderer.domElement.style.display = 'block';
+      renderer.domElement.style.touchAction = 'none';
       state.renderer = renderer;
 
       var scene = new THREE.Scene();
@@ -418,6 +494,9 @@
       controls.minPolarAngle = 0.12;
       controls.maxPolarAngle = Math.PI * 0.49;
       controls.zoomSpeed = 1.1;
+      controls.addEventListener('start', function () { state.interacting = true; requestRender(); });
+      controls.addEventListener('change', requestRender);
+      controls.addEventListener('end', function () { state.interacting = false; requestRender(); });
       state.controls = controls;
       flyPreset('marunouchi');
 
@@ -602,6 +681,10 @@
         }
       });
       domEl.addEventListener('pointermove', function (ev) {
+        if (state.interacting || ev.buttons !== 0) return;
+        var now = performance.now();
+        if (now - state.lastHoverTs < 40) return;
+        state.lastHoverTs = now;
         var pid = hitParcel(ev);
         if (pid !== state.hoveredId) {
           state.hoveredId = pid;
@@ -609,6 +692,9 @@
           applyParcelColors();
         }
       });
+      domEl.addEventListener('wheel', function (ev) {
+        ev.preventDefault();
+      }, { passive: false });
 
       state.initialized = true;
       state.loading = false;
@@ -616,7 +702,7 @@
       attachDom(state.hostEl || hostEl, state.overlayEl || overlayEl);
       applyParcelColors();
       rebuildPinContent();
-      if (!state.rafId) renderLoop();
+      requestRender();
     } catch (err) {
       state.loading = false;
       state.failedReason = err && err.message ? err.message : String(err);
@@ -633,6 +719,7 @@
       for (var i = 0; i < landList.length; i++) {
         state.landById[landList[i].parcelId] = landList[i];
       }
+      setActive(true);
       if (state.failedReason) {
         showFallbackBanner(hostEl, state.failedReason);
         return;
@@ -641,12 +728,14 @@
         attachDom(hostEl, overlayEl);
         applyParcelColors();
         rebuildPinContent();
+        requestRender();
         return;
       }
       state.hostEl = hostEl;
       state.overlayEl = overlayEl;
       initScene(hostEl, overlayEl);
     },
+    setActive: setActive,
     sync: function (landList, selectedId) {
       state.selectedId = selectedId;
       state.landById = {};

@@ -4463,6 +4463,10 @@ button {
 /* ---------------------------------------------------------------------------
    Hybrid 3D Land Map Desk & Arknights-Style Floating Callouts
    --------------------------------------------------------------------------- */
+body.is-land-view {
+  overflow: hidden;
+}
+
 .land-desk {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
@@ -4470,12 +4474,17 @@ button {
   max-width: 1620px;
   margin: 0 auto;
   width: 100%;
-  align-items: start;
+  height: calc(100vh - 92px);
+  min-height: 540px;
+  align-items: stretch;
+  overflow: hidden;
 }
 
 .land-map-stage {
   display: flex;
   flex-direction: column;
+  height: 100%;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
 }
@@ -4540,10 +4549,11 @@ button {
 .land-3d-viewport {
   position: relative;
   width: 100%;
-  height: calc(100vh - 180px);
-  min-height: 540px;
+  flex: 1 1 auto;
+  min-height: 0;
   background: #0b0e11;
   overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .land-3d-canvas-host {
@@ -4567,7 +4577,7 @@ button {
   align-items: center;
   gap: 6px;
   padding: 4px 9px;
-  background: rgba(20, 24, 31, 0.9);
+  background: rgba(20, 24, 31, 0.92);
   border: 1px solid rgba(226, 169, 59, 0.65);
   border-radius: 4px;
   color: var(--mkt-text);
@@ -4575,8 +4585,9 @@ button {
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
-  transition: border-color 0.12s ease, background-color 0.12s ease;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+  will-change: transform;
+  contain: layout style;
 }
 
 .map-pin-callout::after {
@@ -4673,6 +4684,16 @@ button {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  padding-bottom: 16px;
+}
+
+.land-side-rail > * {
+  flex: 0 0 auto;
 }
 
 .land-detail-card,

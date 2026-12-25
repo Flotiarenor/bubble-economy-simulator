@@ -772,7 +772,15 @@
             applyOverviewChart(stockModel);
           }
         }
-      } else if (activeView === 'land' && multiState && !gameState.ended && G.landMap3d) {
+      }
+      var isLandRoute = activeView === 'land' && multiState && !gameState.ended;
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.toggle('is-land-view', !!isLandRoute);
+      }
+      if (!isLandRoute && G.landMap3d && typeof G.landMap3d.setActive === 'function') {
+        G.landMap3d.setActive(false);
+      }
+      if (isLandRoute && G.landMap3d) {
         var landHost = appRoot.querySelector('#land-3d-canvas-host');
         var landPins = appRoot.querySelector('#land-3d-pins');
         var landRt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
