@@ -369,7 +369,7 @@
     var tone = esc(asset.sectorTone || 'neutral');
     var cls = 'asset-avatar is-' + esc(asset.kind || asset.avatar || 'stock') + ' tone-' + tone
       + (sizeClass ? ' ' + sizeClass : '');
-    if (asset.kind === 'stock') {
+    if (asset.kind === 'stock' || asset.kind === 'commodity' || asset.kind === 'fx' || asset.kind === 'credit') {
       return '<span class="' + cls + '" aria-hidden="true"><span class="avatar-letter">'
         + esc(asset.ticker || asset.code) + '</span></span>';
     }

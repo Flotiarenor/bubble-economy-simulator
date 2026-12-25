@@ -11,11 +11,15 @@
   var PERIOD_IDS = ['1M'];
   var TABS = [
     { id: 'stocks', label: '股票' },
-    { id: 'land', label: '地产' }
+    { id: 'land', label: '地产' },
+    { id: 'commodities', label: '大宗' },
+    { id: 'fx', label: '外汇' },
+    { id: 'credit', label: '信贷' }
   ];
   var SOURCE_NOTE = '模拟行情 · 多资产冻结参考路径（非真实历史）｜结算价月线，高低为开收区间，不是真实盘中高低；'
     + '开=上月实际收盘（首月为参考起点），已结算月=引擎收盘，当前月=最新游戏价；'
     + '成交量/额为引擎未提供字段，图内显示0';
+  var MACRO_SOURCE_NOTE = '真实历史宏观/大宗/外汇参考数据（仅展示，不参与撮合交易与存档）｜月度收盘折算为开收区间，按当前游戏回合逐步揭示，不剧透未来';
 
   var STOCK_SECTORS = {
     'S-001': '综合商社',
@@ -127,6 +131,19 @@
     return 'industry';
   }
 
+  function macroSeriesList() {
+    var pack = G.overviewMacroData;
+    return pack && Array.isArray(pack.series) ? pack.series : [];
+  }
+
+  function findMacroSeries(key) {
+    var list = macroSeriesList();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].key === key) return list[i];
+    }
+    return null;
+  }
+
   function buildAssetList(state) {
     var scenario = state.scenario;
     var out = [];
@@ -208,6 +225,48 @@
       });
     }
 
+    // Live engine policy annual rate (credit tab, synced with loan origination & rollover rates)
+    out.push({
+      key: 'CR-POLICY',
+      kind: 'credit',
+      group: 'credit',
+      code: 'POLICY',
+      ticker: 'POLICY',
+      name: '本局政策年利率',
+      subtitle: '新借款与到期续借基准年率（与贷款页实时联动）',
+      sector: '本局信贷',
+      category: '借贷基准利率（实时联动）',
+      sectorTone: 'finance',
+      avatar: 'credit',
+      unit: '% 年化',
+      engineMulti: true,
+      readOnlyMacro: false,
+      simulated: true
+    });
+
+    // Read-only curated macro/commodity/FX historical reference series
+    var macroList = macroSeriesList();
+    for (var k = 0; k < macroList.length; k++) {
+      var m = macroList[k];
+      out.push({
+        key: m.key,
+        kind: m.kind,
+        group: m.group,
+        code: m.code,
+        ticker: m.ticker || m.code,
+        name: m.name,
+        subtitle: m.name + ' · ' + m.source,
+        sector: m.sector,
+        category: m.category,
+        sectorTone: m.sectorTone || 'neutral',
+        avatar: m.kind,
+        unit: m.unit,
+        engineMulti: true,
+        readOnlyMacro: true,
+        simulated: false
+      });
+    }
+
     return out;
   }
 
@@ -256,14 +315,65 @@
 
   function buildBars(state, key) {
     var view = viewOf(state);
-    var start = initialValueForKey(state, key);
-    if (start == null) return null;
     var reports = state.reports || [];
     var count = reports.length + (state.ended ? 0 : 1);
     var bars = [];
+    var i;
+
+    if (key === 'CR-POLICY') {
+      var policies = state.scenario.policyByTurn || [];
+      var maxTurn = Math.min(count, policies.length);
+      var prevRate = policies.length ? Math.round(policies[0].policyRateAnnualBp) / 100 : 0;
+      for (i = 0; i < maxTurn; i++) {
+        var rate = Math.round(policies[i].policyRateAnnualBp) / 100;
+        var openRate = i === 0 ? rate : prevRate;
+        bars.push({
+          time: monthTimeFor(state.scenario, i),
+          monthIndex: i,
+          monthLabel: monthLabelFor(state.scenario, i),
+          open: openRate,
+          high: Math.max(openRate, rate),
+          low: Math.min(openRate, rate),
+          close: rate,
+          volume: 0,
+          turnover: 0,
+          settled: i < reports.length,
+          engineMulti: true
+        });
+        prevRate = rate;
+      }
+      return { bars: bars, view: view, isMacro: false };
+    }
+
+    var macro = findMacroSeries(key);
+    if (macro && Array.isArray(macro.values) && macro.values.length > 1) {
+      var maxMacro = Math.min(count, macro.values.length - 1);
+      for (i = 0; i < maxMacro; i++) {
+        var mOpen = macro.values[i];
+        var mClose = macro.values[i + 1];
+        bars.push({
+          time: monthTimeFor(state.scenario, i),
+          monthIndex: i,
+          monthLabel: monthLabelFor(state.scenario, i),
+          open: mOpen,
+          high: Math.max(mOpen, mClose),
+          low: Math.min(mOpen, mClose),
+          close: mClose,
+          volume: 0,
+          turnover: 0,
+          settled: i < reports.length,
+          engineMulti: true,
+          readOnlyMacro: true
+        });
+      }
+      return { bars: bars, view: view, isMacro: true };
+    }
+
+    var start = initialValueForKey(state, key);
+    if (start == null) return null;
     var prevClose = start;
 
-    for (var i = 0; i < count; i++) {
+    for (i = 0; i < count; i++) {
       var settled = i < reports.length;
       var close = settled
         ? reportValueForKey(state, reports[i], key)
@@ -288,7 +398,7 @@
       prevClose = close;
     }
 
-    return { bars: bars, view: view };
+    return { bars: bars, view: view, isMacro: false };
   }
 
   function movingAverage(bars, n) {
@@ -367,7 +477,11 @@
   };
 
   SRC.getDefaultAsset = function (state, tab) {
-    return tab === 'land' ? 'land-index' : 'index';
+    if (tab === 'land') return 'land-index';
+    if (tab === 'commodities') return 'CMD-IDX';
+    if (tab === 'fx') return 'FX-USDJPY';
+    if (tab === 'credit') return 'CR-POLICY';
+    return 'index';
   };
 
   SRC.getVisibleBars = function (periodId) {
@@ -420,8 +534,8 @@
       kind: 'candle',
       bars: built.bars,
       count: built.bars.length,
-      sourceNote: SOURCE_NOTE,
-      badgeLabel: '固定参考路径（模拟）',
+      sourceNote: built.isMacro ? MACRO_SOURCE_NOTE : SOURCE_NOTE,
+      badgeLabel: built.isMacro ? '真实历史参考（只读）' : '固定参考路径（模拟）',
       engineMulti: true,
       engineV2: true
     };

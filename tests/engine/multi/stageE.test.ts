@@ -16,6 +16,7 @@ function loadDefaultMultiEntry(search = ''): { Game: any; EngineMulti: any; Engi
 
   // Exact script list loaded by index.html (ZERO legacy engine scripts).
   const files = [
+    'js/overviewMacroData.js',
     'js/engineV2Mode.js',
     'js/overviewMultiSource.js',
     'js/overviewV2Source.js',
@@ -67,6 +68,7 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     }
     for (const required of [
       'js/engine-runtime.js',
+      'js/overviewMacroData.js',
       'js/engineV2Mode.js',
       'js/overviewMultiSource.js',
       'js/overviewSource.js',
@@ -112,9 +114,30 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(SRC.getTabs(state)).toEqual([
       { id: 'stocks', label: '股票' },
       { id: 'land', label: '地产' },
+      { id: 'commodities', label: '大宗' },
+      { id: 'fx', label: '外汇' },
+      { id: 'credit', label: '信贷' },
     ]);
-    expect(SRC.getAssets(state)).toHaveLength(22);
+    // 22 core game assets + 1 live policy rate + 13 curated macro/commodity/FX series = 36
+    expect(SRC.getAssets(state)).toHaveLength(36);
     expect(SRC.getPeriods(state)).toEqual([{ id: '1M', label: '月线', kind: 'candle' }]);
+
+    // Read-only macro/commodity/FX series reveal strictly up to current turn (no future spoilers).
+    const oilT0 = SRC.getSeries(state, 'CMD-OIL', '1M');
+    expect(oilT0.available).toBe(true);
+    expect(oilT0.bars).toHaveLength(1);
+    expect(oilT0.bars[0].time).toBe('1985-01-01');
+    expect(oilT0.bars[0].close).toBeGreaterThan(20);
+
+    const fxT0 = SRC.getSeries(state, 'FX-USDJPY', '1M');
+    expect(fxT0.available).toBe(true);
+    expect(fxT0.bars).toHaveLength(1);
+    expect(fxT0.bars[0].close).toBeGreaterThan(240);
+
+    const policyT0 = SRC.getSeries(state, 'CR-POLICY', '1M');
+    expect(policyT0.available).toBe(true);
+    expect(policyT0.bars).toHaveLength(1);
+    expect(policyT0.bars[0].close).toBe(3.6);
   });
 
   test('renders all five product routes (overview, assets, stocks, land, loans) cleanly without legacy ledgers', () => {
