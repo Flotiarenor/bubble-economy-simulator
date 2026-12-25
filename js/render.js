@@ -846,9 +846,12 @@
     var stockPool = view.pools.stock;
     var rows = '';
     var options = '';
+    var listedCount = 0;
     for (var i = 0; i < view.markets.length; i++) {
       var mkt = view.markets[i];
       var pos = view.positions[i];
+      if (mkt.listed === false) continue;
+      listedCount += 1;
       var avgCost = pos.qty > 0 ? Math.round(pos.costYen / pos.qty) : 0;
       rows += '<tr>'
         + '<td>' + esc(mkt.assetId) + '</td>'
@@ -865,7 +868,7 @@
 
     return '<section class="panel stocks-panel" data-multi-route="stocks" aria-label="股票">'
       + '<h2>股票市场</h2>'
-      + '<p class="hint">12 只股票各自拥有独立五池报价阶梯；大单按冻结阶梯逐档成交，拆单不更便宜。</p>'
+      + '<p class="hint">当前已上市 ' + listedCount + ' 只股票，各自拥有独立五池报价阶梯；大单按冻结阶梯逐档成交，拆单不更便宜。</p>'
       + '<div class="stat-grid">'
       + stat('股票市值（万元）', esc(O.formatNumber(account.stockValue)))
       + stat('股票池抵押额（万元）', esc(multiWan(stockPool.capacityYen)), '已借 ' + esc(multiWan(stockPool.debtYen)) + ' 万')

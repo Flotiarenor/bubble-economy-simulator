@@ -103,10 +103,28 @@
     return rt.createGame(rt.defaultPhase1Config);
   }
 
-  function createMultiInitialState() {
+  function detectScenarioFromLocation(locationLike) {
+    var loc = locationLike;
+    if (!loc && typeof window !== 'undefined') loc = window.location;
+    if (loc && typeof loc.search === 'string') {
+      var match = /(?:^|[?&])scenario=([^&]*)/.exec(loc.search);
+      if (match) {
+        var value = match[1];
+        try { value = decodeURIComponent(value); } catch (_) {}
+        if (value === 'legacy') return 'legacy';
+      }
+    }
+    return 'real';
+  }
+
+  function createMultiInitialState(scenarioKey) {
     var rt = multiRuntime();
     if (!rt) throw new Error('EngineMulti runtime 未加载');
-    return rt.createGame(rt.LEGACY72_SCENARIO);
+    var key = scenarioKey || detectScenarioFromLocation();
+    var scenario = (key === 'legacy' || !rt.REAL_JAPAN72_SCENARIO)
+      ? rt.LEGACY72_SCENARIO
+      : rt.REAL_JAPAN72_SCENARIO;
+    return rt.createGame(scenario);
   }
 
   var ERROR_TEXT = {
@@ -127,6 +145,7 @@
     CONTRACT_CLOSED: '该贷款合同已结清。',
     OVERPAYMENT: '还款金额超出该合同当前应还余额。',
     NEWS_LOCKED: '该公告尚未到解锁回合。',
+    ASSET_NOT_LISTED: '该股票尚未挂牌上市，暂不可交易。',
     OVERFLOW: '金额或数量超出引擎安全整数范围。',
     MONEY_LIMIT: '金额超过引擎技术上限。',
     QUANTITY_LIMIT: '数量超过引擎技术上限。'

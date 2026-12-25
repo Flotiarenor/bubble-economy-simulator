@@ -106,6 +106,7 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
 
     const state = Game.main.getState();
     expect(state.schemaVersion).toBe(2);
+    expect(state.scenarioId).toBe('real-japan72-v1');
     expect(state.turnIndex).toBe(0);
     expect(state.cashYen).toBe(10_000_000);
 
@@ -118,8 +119,11 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
       { id: 'fx', label: '外汇' },
       { id: 'credit', label: '信贷' },
     ]);
-    // 22 core game assets + 1 live policy rate + 13 curated macro/commodity/FX series = 36
-    expect(SRC.getAssets(state)).toHaveLength(36);
+    // At turn 0: 1 stockIndex + 23 listed real stocks (7211 hidden pre-IPO) + 1 landIndex + 8 land
+    //            + 1 live policy rate + 13 curated macro/commodity/FX series = 47
+    expect(SRC.getAssets(state)).toHaveLength(47);
+    expect(SRC.getAsset(state, '7211')).toBeNull();
+    expect(SRC.getAsset(state, '8058')).toMatchObject({ name: '三菱商事', sector: '综合商社' });
     expect(SRC.getPeriods(state)).toEqual([{ id: '1M', label: '月线', kind: 'candle' }]);
 
     // Read-only macro/commodity/FX series reveal strictly up to current turn (no future spoilers).
@@ -137,7 +141,8 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     const policyT0 = SRC.getSeries(state, 'CR-POLICY', '1M');
     expect(policyT0.available).toBe(true);
     expect(policyT0.bars).toHaveLength(1);
-    expect(policyT0.bars[0].close).toBe(3.6);
+    // 1985-01 real BOJ discount 5.0% + 1.5% commercial spread = 6.5%
+    expect(policyT0.bars[0].close).toBe(6.5);
   });
 
   test('renders all five product routes (overview, assets, stocks, land, loans) cleanly without legacy ledgers', () => {
@@ -159,7 +164,8 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
 
     const stocksHtml = Game.render.app(state, '', 'stocks', ui);
     expect(stocksHtml).toContain('data-multi-route="stocks"');
-    expect(stocksHtml).toContain('S-001');
+    expect(stocksHtml).toContain('8058');
+    expect(stocksHtml).not.toContain('7211');
     expect(stocksHtml).toContain('data-action="buyStock"');
     expect(stocksHtml).toContain('data-action="sellStock"');
 

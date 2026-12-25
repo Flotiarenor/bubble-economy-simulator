@@ -144,9 +144,28 @@
     return null;
   }
 
+  function isAssetListed(asset, state) {
+    var ipo = asset && typeof asset.ipoTurnIndex === 'number' ? asset.ipoTurnIndex : 0;
+    var effectiveTurn = state.ended ? Math.max(0, state.turnIndex - 1) : state.turnIndex;
+    return effectiveTurn >= ipo;
+  }
+
+  function findScenarioAsset(state, key) {
+    var assets = (state.scenario && state.scenario.assets) || [];
+    for (var i = 0; i < assets.length; i++) {
+      if (assets[i].id === key) return assets[i];
+    }
+    return null;
+  }
+
   function buildAssetList(state) {
     var scenario = state.scenario;
     var out = [];
+    var assets = scenario.assets || [];
+    var listedCount = 0;
+    for (var c = 0; c < assets.length; c++) {
+      if (isAssetListed(assets[c], state)) listedCount += 1;
+    }
 
     out.push({
       key: 'index',
@@ -155,20 +174,20 @@
       code: 'INDEX',
       ticker: 'INDEX',
       name: '股票综合指数',
-      subtitle: '12 只标的按固定权重派生的综合指数',
+      subtitle: listedCount + ' 只已上市标的按固定权重派生的综合指数',
       sector: '市场综合',
       category: '股票指数',
       sectorTone: 'index',
       avatar: 'stockIndex',
       unit: '点',
       engineMulti: true,
-      simulated: true
+      simulated: scenario.id !== 'real-japan72-v1'
     });
 
-    var assets = scenario.assets || [];
     for (var i = 0; i < assets.length; i++) {
       var a = assets[i];
-      var sector = STOCK_SECTORS[a.id] || '上市企业';
+      if (!isAssetListed(a, state)) continue;
+      var sector = a.sector || STOCK_SECTORS[a.id] || '上市企业';
       out.push({
         key: a.id,
         kind: 'stock',
@@ -183,7 +202,7 @@
         avatar: 'stock',
         unit: '日元/股',
         engineMulti: true,
-        simulated: true
+        simulated: scenario.id !== 'real-japan72-v1'
       });
     }
 
@@ -369,17 +388,21 @@
       return { bars: bars, view: view, isMacro: true };
     }
 
+    var stockAsset = findScenarioAsset(state, key);
+    if (stockAsset && !isAssetListed(stockAsset, state)) return null;
+    var startTurn = stockAsset && typeof stockAsset.ipoTurnIndex === 'number' ? stockAsset.ipoTurnIndex : 0;
+
     var start = initialValueForKey(state, key);
     if (start == null) return null;
     var prevClose = start;
 
-    for (i = 0; i < count; i++) {
+    for (i = startTurn; i < count; i++) {
       var settled = i < reports.length;
       var close = settled
         ? reportValueForKey(state, reports[i], key)
         : currentValueForKey(state, view, key);
       if (close == null) close = prevClose;
-      var open = i === 0 ? start : prevClose;
+      var open = i === startTurn ? start : prevClose;
       var high = Math.max(open, close);
       var low = Math.min(open, close);
       bars.push({
@@ -607,7 +630,9 @@
       engineMulti: true,
       engineV2: false,
       engine: 'multi',
-      datasetLabel: '新引擎 · 72回合多资产'
+      datasetLabel: state.scenarioId === 'real-japan72-v1'
+        ? '日本实景 · 真实历史参考'
+        : '新引擎 · 72回合多资产'
     };
   };
 
