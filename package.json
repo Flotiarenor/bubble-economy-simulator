@@ -18,7 +18,8 @@
     "data:curate": "node scripts/curate-data.mjs",
     "data:macro-pack": "node scripts/build-overview-macro-pack.mjs",
     "data:real-scenario": "node scripts/generate-real-japan72-reference.mjs",
-    "map:bake": "tsx scripts/build-land-map-3d.ts"
+    "map:three-bundle": "node scripts/build-three-bundle.mjs",
+    "map:bake": "node scripts/build-land-map-3d.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
