@@ -773,6 +773,29 @@
           }
         }
       }
+      var isLandRoute = activeView === 'land' && multiState && !gameState.ended;
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.toggle('is-land-view', !!isLandRoute);
+      }
+      if (!isLandRoute && G.landMap3d && typeof G.landMap3d.setActive === 'function') {
+        G.landMap3d.setActive(false);
+      }
+      if (isLandRoute && G.landMap3d) {
+        var landHost = appRoot.querySelector('#land-3d-canvas-host');
+        var landPins = appRoot.querySelector('#land-3d-pins');
+        var landRt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+        if (landHost && landPins && landRt) {
+          var landView = landRt.getView(gameState);
+          var selLand = overviewUi.landSelected || (landView.land[0] ? landView.land[0].parcelId : null);
+          overviewUi.landSelected = selLand;
+          G.landMap3d.mount(landHost, landPins, landView.land, selLand, function (parcelId, shouldFocus) {
+            overviewUi.landSelected = parcelId;
+            uiNotice = '';
+            renderApp();
+            if (shouldFocus && G.landMap3d) G.landMap3d.focusParcel(parcelId);
+          });
+        }
+      }
       restoreFocus(marker);
     } catch (error) {
       console.error(error);
@@ -1147,6 +1170,27 @@
           if (!overviewUi.stockFavorites) overviewUi.stockFavorites = {};
           overviewUi.stockFavorites[favKey] = !overviewUi.stockFavorites[favKey];
           renderApp();
+          return true;
+        }
+        case 'select-land': {
+          var parcelId = target.getAttribute('data-parcel-id');
+          if (!parcelId) return true;
+          overviewUi.landSelected = parcelId;
+          uiNotice = '';
+          renderApp();
+          if (G.landMap3d) G.landMap3d.focusParcel(parcelId);
+          return true;
+        }
+        case 'set-land-district': {
+          var dist = target.getAttribute('data-district');
+          if (!dist) return true;
+          overviewUi.landDistrict = dist;
+          renderApp();
+          return true;
+        }
+        case 'fly-land-preset': {
+          var preset = target.getAttribute('data-preset');
+          if (preset && G.landMap3d) G.landMap3d.flyPreset(preset);
           return true;
         }
         case 'select-stock': {

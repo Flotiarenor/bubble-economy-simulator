@@ -4458,3 +4458,421 @@ button {
   color: var(--mkt-text);
   white-space: nowrap;
 }
+
+
+/* ---------------------------------------------------------------------------
+   Hybrid 3D Land Map Desk & Arknights-Style Floating Callouts
+   --------------------------------------------------------------------------- */
+body.is-land-view {
+  overflow: hidden;
+}
+
+.land-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 14px;
+  max-width: 1620px;
+  margin: 0 auto;
+  width: 100%;
+  height: calc(100vh - 92px);
+  min-height: 540px;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.land-map-stage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.land-map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--mkt-line);
+  background: var(--mkt-surface);
+}
+
+.land-map-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--mkt-text-2);
+}
+
+.land-map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.land-map-legend .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.land-map-legend .swatch.is-avail { background: #e2a93b; }
+.land-map-legend .swatch.is-owned { background: #2ebd85; }
+.land-map-legend .swatch.is-sel   { background: #ffdf6b; box-shadow: 0 0 8px rgba(255, 223, 107, 0.7); }
+
+.land-camera-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.land-camera-presets button {
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--mkt-line);
+  background: var(--mkt-card);
+  color: var(--mkt-text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.land-camera-presets button:hover {
+  border-color: var(--mkt-yellow);
+  color: var(--mkt-text);
+}
+
+.land-3d-viewport {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: #0b0e11;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.land-3d-canvas-host {
+  position: absolute;
+  inset: 0;
+}
+
+.land-3d-pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.map-pin-callout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  background: rgba(20, 24, 31, 0.92);
+  border: 1px solid rgba(226, 169, 59, 0.65);
+  border-radius: 4px;
+  color: var(--mkt-text);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+  will-change: transform;
+  contain: layout style;
+}
+
+.map-pin-callout::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid rgba(226, 169, 59, 0.8);
+}
+
+.map-pin-callout.is-owned {
+  border-color: rgba(46, 189, 133, 0.85);
+  background: rgba(15, 34, 28, 0.92);
+}
+
+.map-pin-callout.is-owned::after {
+  border-top-color: rgba(46, 189, 133, 0.9);
+}
+
+.map-pin-callout.is-selected {
+  border-color: #ffe066;
+  background: rgba(38, 32, 16, 0.96);
+  box-shadow: 0 0 14px rgba(240, 185, 11, 0.45);
+}
+
+.map-pin-callout.is-selected::after {
+  border-top-color: #ffe066;
+}
+
+.map-pin-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e2a93b;
+  flex-shrink: 0;
+}
+
+.map-pin-callout.is-owned .map-pin-dot {
+  background: #2ebd85;
+}
+
+.map-pin-name {
+  font-weight: 600;
+}
+
+.map-pin-price {
+  font-family: var(--mkt-mono);
+  color: var(--mkt-yellow);
+  font-size: 11px;
+}
+
+.land-3d-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: rgba(11, 14, 17, 0.78);
+  border: 1px solid var(--mkt-line);
+  color: var(--mkt-text-3);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.land-3d-loading,
+.land-3d-fallback {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--mkt-text-2);
+}
+
+.land-3d-fallback strong {
+  color: var(--mkt-yellow);
+  font-size: 15px;
+}
+
+.land-3d-fallback p {
+  margin: 0;
+  max-width: 440px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.land-side-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  padding-bottom: 16px;
+}
+
+.land-side-rail > * {
+  flex: 0 0 auto;
+}
+
+.land-detail-card,
+.land-pool-card,
+.land-directory-card {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.land-detail-card h3,
+.land-pool-card h3 {
+  margin: 2px 0 0;
+  font-size: 16px;
+}
+
+.land-badge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(226, 169, 59, 0.16);
+  color: var(--mkt-yellow);
+  border: 1px solid rgba(226, 169, 59, 0.35);
+}
+
+.land-badge.is-owned {
+  background: rgba(46, 189, 133, 0.16);
+  color: var(--mkt-up);
+  border-color: rgba(46, 189, 133, 0.4);
+}
+
+.land-price-hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.land-price-hero strong {
+  font-size: 22px;
+  font-family: var(--mkt-mono);
+  color: var(--mkt-text);
+}
+
+.land-price-hero span {
+  font-size: 12px;
+  color: var(--mkt-text-2);
+}
+
+.land-detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.land-service-btn {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--mkt-line-strong);
+  background: var(--mkt-card);
+  color: var(--mkt-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.land-service-btn:hover {
+  border-color: var(--mkt-yellow);
+}
+
+.land-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.land-filter-btn {
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--mkt-line);
+  background: var(--mkt-bg);
+  color: var(--mkt-text-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.land-filter-btn.is-active {
+  border-color: var(--mkt-yellow);
+  color: var(--mkt-yellow);
+  background: rgba(240, 185, 11, 0.1);
+}
+
+.land-list-scroll {
+  max-height: 290px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.land-list-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mkt-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.land-list-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.land-list-item.is-selected {
+  background: rgba(240, 185, 11, 0.1);
+  border-color: rgba(240, 185, 11, 0.45);
+}
+
+.land-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.land-item-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.land-item-main small {
+  font-size: 11px;
+  color: var(--mkt-text-3);
+}
+
+.land-status-dot {
+  font-style: normal;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(226, 169, 59, 0.15);
+  color: var(--mkt-yellow);
+}
+
+.land-status-dot.is-owned {
+  background: rgba(46, 189, 133, 0.18);
+  color: var(--mkt-up);
+}
+
+.land-item-price {
+  font-family: var(--mkt-mono);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.land-list-empty {
+  padding: 20px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--mkt-text-3);
+}
+
+@media (max-width: 1080px) {
+  .land-desk {
+    grid-template-columns: 1fr;
+  }
+  .land-3d-viewport {
+    height: 460px;
+    min-height: 420px;
+  }
+}

@@ -82,8 +82,12 @@ export interface MultiLandParcelDefinition {
   id: string;
   name: string;
   kind: string;
+  district?: string | undefined;
   x: number;
   y: number;
+  lon?: number | undefined;
+  lat?: number | undefined;
+  radiusM?: number | undefined;
   initialValueYen: number;
   /** Frozen market reference values for turn 0..turns-1 (yen). */
   referenceValuesYen: readonly number[];
@@ -347,8 +351,12 @@ export interface MultiLandView {
   parcelId: string;
   name: string;
   kind: string;
+  district?: string | undefined;
   x: number;
   y: number;
+  lon?: number | undefined;
+  lat?: number | undefined;
+  radiusM?: number | undefined;
   owned: boolean;
   costYen: number;
   marketValueYen: number;

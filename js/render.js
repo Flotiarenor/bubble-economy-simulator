@@ -1211,59 +1211,149 @@
       + '</div>';
   }
 
-  function renderMultiLand(state) {
+  function formatLandWan(yen) {
+    var wan = Math.round(yen / 10000);
+    if (wan >= 10000) {
+      return (Math.round((wan / 10000) * 100) / 100) + ' 亿';
+    }
+    return O.formatNumber(wan) + ' 万';
+  }
+
+  function resolveMultiLandKey(view, ui) {
+    if (!view.land || !view.land.length) return null;
+    var wanted = ui && ui.landSelected ? ui.landSelected : '';
+    for (var i = 0; i < view.land.length; i++) {
+      if (view.land[i].parcelId === wanted) return wanted;
+    }
+    return view.land[0].parcelId;
+  }
+
+  function renderMultiLand(state, ui) {
     var view = window.EngineMulti.getView(state);
     var account = G.overviewSource.getAccount(state);
     var landPool = view.pools.land;
-    var rows = '';
-    var buyOptions = '';
-    var sellOptions = '';
+    var selectedId = resolveMultiLandKey(view, ui);
+    var activeDistrict = ui && ui.landDistrict ? ui.landDistrict : 'all';
+
+    var districts = ['all', 'owned'];
+    var districtSeen = { all: true, owned: true };
+    var ownedCount = 0;
+    var selectedParcel = null;
 
     for (var i = 0; i < view.land.length; i++) {
-      var p = view.land[i];
-      var status = p.owned ? '已持有' : '可购买';
-      rows += '<tr>'
-        + '<td>' + esc(p.parcelId) + '</td>'
-        + '<td>' + esc(p.name) + '</td>'
-        + '<td>' + esc(p.kind) + '</td>'
-        + '<td class="numeric">' + esc(p.x + ', ' + p.y) + '</td>'
-        + '<td class="numeric">' + esc(multiWan(p.marketValueYen)) + '</td>'
-        + '<td class="numeric">' + esc(multiWan(p.sellQuoteYen)) + '</td>'
-        + '<td>' + esc(status) + '</td>'
-        + '</tr>';
-      if (!p.owned) {
-        buyOptions += '<option value="' + esc(p.parcelId) + '">'
-          + esc(p.parcelId + ' · ' + p.name + ' · ' + multiWan(p.marketValueYen) + ' 万元') + '</option>';
-      } else {
-        sellOptions += '<option value="' + esc(p.parcelId) + '">'
-          + esc(p.parcelId + ' · ' + p.name + '（预计净得 ' + multiWan(p.sellQuoteYen) + ' 万）') + '</option>';
+      var lp = view.land[i];
+      if (lp.owned) ownedCount += 1;
+      if (lp.parcelId === selectedId) selectedParcel = lp;
+      var dist = lp.district || '东京圈';
+      if (!districtSeen[dist]) {
+        districtSeen[dist] = true;
+        districts.push(dist);
       }
     }
+    if (!selectedParcel && view.land.length) selectedParcel = view.land[0];
 
-    return '<section class="panel land-panel" data-multi-route="land" aria-label="地产">'
-      + '<h2>地产市场</h2>'
-      + '<p class="hint">8 块土地按当前游戏市价整块买卖（不再使用旧估值锁价），共享土地抵押池。</p>'
-      + '<div class="stat-grid">'
-      + stat('地产市值（万元）', esc(O.formatNumber(account.landValue)))
-      + stat('土地池抵押额（万元）', esc(multiWan(landPool.capacityYen)), '已借 ' + esc(multiWan(landPool.debtYen)) + ' 万')
-      + stat('土地池可借（万元）', esc(multiWan(landPool.availableYen)))
-      + stat('当前现金（万元）', esc(O.formatNumber(account.cash)))
+    var filterBtns = '';
+    for (var d = 0; d < districts.length; d++) {
+      var dk = districts[d];
+      var dLabel = dk === 'all' ? ('全部 (' + view.land.length + ')')
+        : (dk === 'owned' ? ('已持有 (' + ownedCount + ')') : dk);
+      filterBtns += '<button type="button" class="land-filter-btn' + (activeDistrict === dk ? ' is-active' : '') + '"'
+        + ' data-ui-action="set-land-district" data-district="' + esc(dk) + '">' + esc(dLabel) + '</button>';
+    }
+
+    var listHtml = '';
+    for (var j = 0; j < view.land.length; j++) {
+      var p = view.land[j];
+      if (activeDistrict === 'owned' && !p.owned) continue;
+      if (activeDistrict !== 'all' && activeDistrict !== 'owned' && (p.district || '东京圈') !== activeDistrict) continue;
+      var isSel = selectedParcel && p.parcelId === selectedParcel.parcelId;
+      listHtml += '<button type="button" class="land-list-item' + (isSel ? ' is-selected' : '') + (p.owned ? ' is-owned' : '') + '"'
+        + ' data-ui-action="select-land" data-parcel-id="' + esc(p.parcelId) + '">'
+        + '<span class="land-item-main">'
+        + '<span class="land-item-title"><strong>' + esc(p.name) + '</strong>'
+        + '<em class="land-status-dot' + (p.owned ? ' is-owned' : '') + '">' + (p.owned ? '已持有' : '可买') + '</em></span>'
+        + '<small>' + esc(p.parcelId + ' · ' + (p.district ? p.district + ' · ' : '') + p.kind) + '</small>'
+        + '</span>'
+        + '<span class="land-item-price">' + esc(formatLandWan(p.marketValueYen)) + '</span>'
+        + '</button>';
+    }
+    if (!listHtml) {
+      listHtml = '<div class="land-list-empty">当前筛选下暂无地块</div>';
+    }
+
+    var detailCardHtml = '';
+    if (selectedParcel) {
+      var estRentYen = view.currentPolicy
+        ? Math.floor((selectedParcel.marketValueYen * view.currentPolicy.rentYieldAnnualBp) / 120000)
+        : 0;
+      var canAfford = view.cashYen >= selectedParcel.marketValueYen;
+      detailCardHtml = '<section class="terminal-panel land-detail-card">'
+        + '<div class="panel-heading"><div><span class="panel-kicker">'
+        + esc(selectedParcel.parcelId + ' · ' + (selectedParcel.district || '东京圈')) + '</span>'
+        + '<h3>' + esc(selectedParcel.name) + '</h3></div>'
+        + '<span class="land-badge' + (selectedParcel.owned ? ' is-owned' : '') + '">'
+        + (selectedParcel.owned ? '已持有' : '可购买') + '</span></div>'
+        + '<div class="land-price-hero">'
+        + '<strong>' + esc(formatLandWan(selectedParcel.marketValueYen)) + '</strong>'
+        + '<span>' + esc(selectedParcel.kind) + ' · 当前市价</span>'
+        + '</div>'
+        + '<dl class="order-summary">'
+        + '<div><dt>直接卖地净得</dt><dd>' + esc(formatLandWan(selectedParcel.sellQuoteYen)) + '</dd></div>'
+        + '<div><dt>预计月租金</dt><dd class="is-up">+' + esc(multiWan(estRentYen)) + ' 万/月</dd></div>'
+        + (selectedParcel.owned
+          ? '<div><dt>购入成本 / 浮盈</dt><dd class="' + (selectedParcel.unrealizedPnlYen >= 0 ? 'is-up' : 'is-down') + '">'
+            + esc(formatLandWan(selectedParcel.costYen)) + ' / ' + esc(multiWan(selectedParcel.unrealizedPnlYen)) + ' 万</dd></div>'
+          : '<div><dt>当前可用现金</dt><dd class="' + (canAfford ? 'is-up' : 'is-down') + '">'
+            + esc(O.formatNumber(account.cash)) + ' 万元</dd></div>')
+        + '</dl>'
+        + '<input type="hidden" id="land-buy-id" value="' + esc(selectedParcel.parcelId) + '">'
+        + '<input type="hidden" id="land-sell-id" value="' + esc(selectedParcel.parcelId) + '">'
+        + '<div class="land-detail-actions">'
+        + (!selectedParcel.owned
+          ? '<button type="button" class="order-submit-btn is-buy" data-action="buyLand">整块购入此地块</button>'
+          : '<button type="button" class="order-submit-btn is-sell" data-action="sellLand">直接整块出售</button>'
+            + '<button type="button" class="land-service-btn" data-action="sellLandService">经 B-003 银行窗口出售</button>')
+        + '</div>'
+        + '</section>';
+    }
+
+    return '<div class="land-desk" data-multi-route="land" aria-label="3D 地产交易地图">'
+      + '<div class="land-map-stage terminal-panel">'
+      + '<div class="land-map-toolbar">'
+      + '<div class="land-map-legend">'
+      + '<span><i class="swatch is-avail"></i>可购买</span>'
+      + '<span><i class="swatch is-owned"></i>已持有</span>'
+      + '<span><i class="swatch is-sel"></i>当前选中</span>'
       + '</div>'
-      + '<h3>地块台账</h3>'
-      + '<table class="holdings-table">'
-      + '<thead><tr><th>编号</th><th>名称</th><th>类型</th><th class="numeric">坐标(x,y)</th><th class="numeric">市价(万)</th><th class="numeric">净卖价(万)</th><th>状态</th></tr></thead>'
-      + '<tbody>' + rows + '</tbody></table>'
-      + '<div class="actions-grid"><div class="action-card">'
-      + '<div class="field"><label for="land-buy-id">购买地块</label>'
-      + '<div class="field-control"><select id="land-buy-id">' + buyOptions + '</select>'
-      + '<button type="button" data-action="buyLand"' + (buyOptions ? '' : ' disabled') + '>买地</button></div>'
-      + '<p class="hint">按当前游戏市价整块买入。</p></div>'
-      + '<div class="field"><label for="land-sell-id">出售地块</label>'
-      + '<div class="field-control"><select id="land-sell-id">' + sellOptions + '</select>'
-      + '<button type="button" data-action="sellLand"' + (sellOptions ? '' : ' disabled') + '>直接卖地</button>'
-      + '<button type="button" data-action="sellLandService"' + (sellOptions ? '' : ' disabled') + '>经 B-003 窗口出售</button></div>'
-      + '<p class="hint">B-003 为土地出售服务，映射整块卖单且不生成贷款合同。</p></div>'
-      + '</div></div></section>';
+      + '<div class="land-camera-presets" role="group" aria-label="快捷视角">'
+      + '<button type="button" data-ui-action="fly-land-preset" data-preset="marunouchi">丸之内·银座</button>'
+      + '<button type="button" data-ui-action="fly-land-preset" data-preset="shinjuku">西新宿</button>'
+      + '<button type="button" data-ui-action="fly-land-preset" data-preset="bay">东京湾</button>'
+      + '<button type="button" data-ui-action="fly-land-preset" data-preset="west">城西·多摩川</button>'
+      + '<button type="button" data-ui-action="fly-land-preset" data-preset="yokohama">横滨港</button>'
+      + '<button type="button" data-ui-action="fly-land-preset" data-preset="full">全图</button>'
+      + '</div></div>'
+      + '<div class="land-3d-viewport">'
+      + '<div id="land-3d-canvas-host" class="land-3d-canvas-host"></div>'
+      + '<div id="land-3d-pins" class="land-3d-pins" aria-label="地块浮标"></div>'
+      + '<div class="land-3d-hint">左键旋转 · 右键平移 · 滚轮缩放 · 点击 3D 建筑或浮标选地</div>'
+      + '</div></div>'
+      + '<aside class="land-side-rail">'
+      + detailCardHtml
+      + '<section class="terminal-panel land-pool-card">'
+      + '<div class="panel-heading"><div><span class="panel-kicker">LAND COLLATERAL</span><h3>土地抵押池</h3></div>'
+      + '<button type="button" class="link-btn" data-tab="loans">去贷款 →</button></div>'
+      + '<dl class="order-summary">'
+      + '<div><dt>持有地产市值</dt><dd>' + esc(O.formatNumber(account.landValue)) + ' 万</dd></div>'
+      + '<div><dt>土地池授信额度</dt><dd>' + esc(multiWan(landPool.capacityYen)) + ' 万</dd></div>'
+      + '<div><dt>已借 / 可借</dt><dd>' + esc(multiWan(landPool.debtYen)) + ' / <strong class="is-up">' + esc(multiWan(landPool.availableYen)) + ' 万</strong></dd></div>'
+      + '</dl></section>'
+      + '<section class="terminal-panel land-directory-card">'
+      + '<div class="land-filter-bar">' + filterBtns + '</div>'
+      + '<div class="land-list-scroll">' + listHtml + '</div>'
+      + '</section>'
+      + '</aside>'
+      + '</div>';
   }
 
   function renderMultiLoans(state) {
@@ -1412,7 +1502,7 @@
       var multiContent = '';
       if (activeMulti === 'assets') multiContent = renderMultiAssets(state);
       else if (activeMulti === 'stocks') multiContent = renderMultiStocks(state, ui);
-      else if (activeMulti === 'land') multiContent = renderMultiLand(state);
+      else if (activeMulti === 'land') multiContent = renderMultiLand(state, ui);
       else if (activeMulti === 'loans') multiContent = renderMultiLoans(state);
       else return renderTerminalOverview(state, notice, ui);
       return '<div class="terminal-page">' + renderTopbar(state, activeMulti, true)
