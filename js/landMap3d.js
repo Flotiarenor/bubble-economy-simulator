@@ -778,9 +778,10 @@
         scene.add(vMesh);
       }
 
-      // 2. Skyline & exact fallback (2D footprint real-time extrusion + dFdx/dFdy facet shader)
+      // 2. Skyline (darker) & exact fallback share the facet shader but use separate palettes
       var greyFacetMat = makeFacetMaterial(THREE, ['#96a4b2', '#7a8896', '#6b7885', '#596571']);
-      var skyMesh = new THREE.Mesh(extrudeFootprintRange(THREE, skyFpBuf, 0, skyFpBuf.byteLength, meta.counts.skylineTriangles), greyFacetMat);
+      var skyFacetMat = makeFacetMaterial(THREE, ['#5c656f', '#4b545e', '#414a53', '#363e47']);
+      var skyMesh = new THREE.Mesh(extrudeFootprintRange(THREE, skyFpBuf, 0, skyFpBuf.byteLength, meta.counts.skylineTriangles), skyFacetMat);
       skyMesh.frustumCulled = false;
       scene.add(skyMesh);
 

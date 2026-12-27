@@ -830,14 +830,154 @@
     return status;
   }
 
-  function renderMultiAssets(state) {
-    var view = window.EngineMulti.getView(state);
-    var account = G.overviewSource.getAccount(state);
-    var stockRows = '';
+  function renderLoanContractCard(contract, selected) {
+    var owedYen = contract.principalYen + contract.unpaidInterestYen;
+    return '<button type="button" class="portfolio-contract' + (selected ? ' is-selected' : '') + '"'
+      + ' data-ui-action="select-loan-contract" data-contract-id="' + esc(contract.contractId) + '"'
+      + ' aria-pressed="' + (selected ? 'true' : 'false') + '">'
+      + '<span class="portfolio-contract-head"><strong>' + esc(contract.contractId) + '</strong>'
+      + '<span class="portfolio-status is-' + esc(contract.status) + '">' + esc(contractStatusLabel(contract.status)) + '</span></span>'
+      + '<span class="portfolio-contract-line"><span>到期</span><strong>第 ' + (contract.maturityTurnIndex + 1) + ' 回合</strong></span>'
+      + '<span class="portfolio-contract-line"><span>应还</span><strong>' + esc(multiWan(owedYen)) + ' 万</strong></span>'
+      + '</button>';
+  }
+
+  function renderLoanContractViewer(contract) {
+    if (!contract) {
+      return '<section class="portfolio-pin" data-loan-viewer>'
+        + '<span class="panel-kicker">LOAN CONTRACT</span><h3>合同查看</h3>'
+        + '<p class="hint">当前暂无贷款合同。</p></section>';
+    }
+    var owedYen = contract.principalYen + contract.unpaidInterestYen;
+    return '<section class="portfolio-pin" data-loan-viewer data-pin-id="' + esc(contract.contractId) + '">'
+      + '<div class="portfolio-pin-head"><div><span class="panel-kicker">LOAN CONTRACT</span>'
+      + '<h3>' + esc(contract.contractId) + '</h3></div>'
+      + '<span class="panel-tag">' + esc(poolLabel(contract.poolId)) + '</span></div>'
+      + '<dl class="portfolio-pin-data">'
+      + '<div><dt>产品</dt><dd>' + esc(contract.productId + ' · ' + contract.productName) + '</dd></div>'
+      + '<div><dt>状态</dt><dd>' + esc(contractStatusLabel(contract.status)) + '</dd></div>'
+      + '<div><dt>本金（万元）</dt><dd>' + esc(multiWan(contract.principalYen)) + '</dd></div>'
+      + '<div><dt>欠息（万元）</dt><dd>' + esc(multiWan(contract.unpaidInterestYen)) + '</dd></div>'
+      + '<div><dt>年利率</dt><dd>' + pct(contract.annualRateBp) + '</dd></div>'
+      + '<div><dt>期限</dt><dd>' + (contract.isShortTerm ? '短期' : '长期') + '</dd></div>'
+      + '<div><dt>到期</dt><dd>第 ' + (contract.maturityTurnIndex + 1) + ' 回合</dd></div>'
+      + '<div><dt>应还合计（万元）</dt><dd>' + esc(multiWan(owedYen)) + '</dd></div>'
+      + '</dl></section>';
+  }
+
+  function sortedLoanContracts(view) {
+    return view.contracts.slice().sort(function (a, b) {
+      if (a.maturityTurnIndex !== b.maturityTurnIndex) return a.maturityTurnIndex - b.maturityTurnIndex;
+      return a.contractId < b.contractId ? -1 : (a.contractId > b.contractId ? 1 : 0);
+    });
+  }
+
+  function resolveLoanContract(contracts, wanted) {
+    if (!contracts.length) return null;
+    for (var i = 0; i < contracts.length; i++) {
+      if (contracts[i].contractId === wanted) return contracts[i];
+    }
+    for (var j = 0; j < contracts.length; j++) {
+      if (contracts[j].status !== 'closed' && contracts[j].principalYen + contracts[j].unpaidInterestYen > 0) {
+        return contracts[j];
+      }
+    }
+    return contracts[0];
+  }
+
+  function resolveHeldStockKey(view, wanted) {
+    var first = null;
     for (var i = 0; i < view.positions.length; i++) {
       var pos = view.positions[i];
       if (pos.qty <= 0) continue;
-      stockRows += '<tr>'
+      if (first === null) first = pos.assetId;
+      if (pos.assetId === wanted) return pos.assetId;
+    }
+    return first;
+  }
+
+  function resolveOwnedLandKey(view, wanted) {
+    var first = null;
+    for (var i = 0; i < view.land.length; i++) {
+      var parcel = view.land[i];
+      if (!parcel.owned) continue;
+      if (first === null) first = parcel.parcelId;
+      if (parcel.parcelId === wanted) return parcel.parcelId;
+    }
+    return first;
+  }
+
+  function renderPinnedStock(pos) {
+    if (!pos) {
+      return '<section class="portfolio-pin" data-asset-pin="stock">'
+        + '<span class="panel-kicker">PINNED STOCK</span><h3>股票详情</h3>'
+        + '<p class="hint">当前无股票持仓。</p></section>';
+    }
+    var avgCostYen = pos.qty > 0 ? Math.round(pos.costYen / pos.qty) : 0;
+    return '<section class="portfolio-pin" data-asset-pin="stock" data-pin-id="' + esc(pos.assetId) + '">'
+      + '<div class="portfolio-pin-head"><div><span class="panel-kicker">PINNED STOCK</span>'
+      + '<h3>' + esc(pos.name) + '</h3></div>'
+      + '<span class="panel-tag">' + esc(pos.assetId) + '</span></div>'
+      + '<dl class="portfolio-pin-data">'
+      + '<div><dt>现价（日元）</dt><dd>' + num(pos.priceYen) + '</dd></div>'
+      + '<div><dt>持有股数</dt><dd>' + num(pos.qty) + '</dd></div>'
+      + '<div><dt>持仓市值（万元）</dt><dd>' + esc(multiWan(pos.marketValueYen)) + '</dd></div>'
+      + '<div><dt>持仓成本（万元）</dt><dd>' + esc(multiWan(pos.costYen)) + '</dd></div>'
+      + '<div><dt>持仓均价（日元）</dt><dd>' + num(avgCostYen) + '</dd></div>'
+      + '<div><dt>浮动盈亏（万元）</dt><dd class="' + (pos.unrealizedPnlYen >= 0 ? 'is-up' : 'is-down') + '">'
+      + esc(multiWan(pos.unrealizedPnlYen)) + '</dd></div>'
+      + '</dl></section>';
+  }
+
+  function renderPinnedLand(parcel) {
+    if (!parcel) {
+      return '<section class="portfolio-pin" data-asset-pin="land">'
+        + '<span class="panel-kicker">PINNED LAND</span><h3>地块详情</h3>'
+        + '<p class="hint">当前未持有地块。</p></section>';
+    }
+    return '<section class="portfolio-pin" data-asset-pin="land" data-pin-id="' + esc(parcel.parcelId) + '">'
+      + '<div class="portfolio-pin-head"><div><span class="panel-kicker">PINNED LAND</span>'
+      + '<h3>' + esc(parcel.name) + '</h3></div>'
+      + '<span class="panel-tag">' + esc(parcel.parcelId) + '</span></div>'
+      + '<dl class="portfolio-pin-data">'
+      + '<div><dt>当前市价（万元）</dt><dd>' + esc(multiWan(parcel.marketValueYen)) + '</dd></div>'
+      + '<div><dt>购入成本（万元）</dt><dd>' + esc(multiWan(parcel.costYen)) + '</dd></div>'
+      + '<div><dt>浮动盈亏（万元）</dt><dd class="' + (parcel.unrealizedPnlYen >= 0 ? 'is-up' : 'is-down') + '">'
+      + esc(multiWan(parcel.unrealizedPnlYen)) + '</dd></div>'
+      + '<div><dt>直接卖地净得（万元）</dt><dd>' + esc(multiWan(parcel.sellQuoteYen)) + '</dd></div>'
+      + '<div><dt>类型</dt><dd>' + esc(parcel.kind) + '</dd></div>'
+      + '<div><dt>区域</dt><dd>' + esc(parcel.district || '东京圈') + '</dd></div>'
+      + '</dl></section>';
+  }
+
+  function renderMultiAssets(state, ui) {
+    var view = window.EngineMulti.getView(state);
+    var account = G.overviewSource.getAccount(state);
+    var selectedStockId = resolveHeldStockKey(view, ui && ui.assetStockSelected);
+    var selectedLandId = resolveOwnedLandKey(view, ui && ui.assetLandSelected);
+    var viewerKind = ui && ui.assetViewerKind === 'land' ? 'land' : 'stock';
+    if (viewerKind === 'land' && selectedLandId === null) viewerKind = 'stock';
+    if (viewerKind === 'stock' && selectedStockId === null && selectedLandId !== null) viewerKind = 'land';
+    var stockActive = viewerKind === 'stock';
+    var landActive = viewerKind === 'land';
+    var selectedStock = null;
+    var selectedLand = null;
+    var heldStockCount = 0;
+    var stockRows = '';
+    var stockRail = '';
+    for (var i = 0; i < view.positions.length; i++) {
+      var pos = view.positions[i];
+      if (pos.qty <= 0) continue;
+      heldStockCount += 1;
+      if (pos.assetId === selectedStockId) selectedStock = pos;
+      stockRail += '<button type="button" class="portfolio-pick' + (stockActive && pos.assetId === selectedStockId ? ' is-selected' : '') + '"'
+        + ' data-ui-action="select-asset-stock" data-asset-id="' + esc(pos.assetId) + '"'
+        + ' aria-pressed="' + (stockActive && pos.assetId === selectedStockId ? 'true' : 'false') + '">'
+        + '<span class="portfolio-pick-main"><strong>' + esc(pos.name) + '</strong>'
+        + '<small>' + esc(pos.assetId) + ' · ' + num(pos.qty) + ' 股</small></span>'
+        + '<span class="portfolio-pick-price"><strong>¥' + num(pos.priceYen) + '</strong><small>现价</small></span>'
+        + '</button>';
+      stockRows += '<tr' + (stockActive && pos.assetId === selectedStockId ? ' class="is-pinned"' : '') + '>'
         + '<td>' + esc(pos.assetId) + '</td>'
         + '<td>' + esc(pos.name) + '</td>'
         + '<td class="numeric">' + num(pos.qty) + '</td>'
@@ -850,11 +990,22 @@
       stockRows = '<tr><td colspan="6">当前无股票持仓。</td></tr>';
     }
 
+    var heldLandCount = 0;
     var landRows = '';
+    var landRail = '';
     for (var j = 0; j < view.land.length; j++) {
       var parcel = view.land[j];
       if (!parcel.owned) continue;
-      landRows += '<tr>'
+      heldLandCount += 1;
+      if (parcel.parcelId === selectedLandId) selectedLand = parcel;
+      landRail += '<button type="button" class="portfolio-pick' + (landActive && parcel.parcelId === selectedLandId ? ' is-selected' : '') + '"'
+        + ' data-ui-action="select-asset-land" data-parcel-id="' + esc(parcel.parcelId) + '"'
+        + ' aria-pressed="' + (landActive && parcel.parcelId === selectedLandId ? 'true' : 'false') + '">'
+        + '<span class="portfolio-pick-main"><strong>' + esc(parcel.name) + '</strong>'
+        + '<small>' + esc(parcel.parcelId) + ' · ' + esc(parcel.kind) + '</small></span>'
+        + '<span class="portfolio-pick-price"><strong>' + esc(formatLandWan(parcel.marketValueYen)) + '</strong><small>市价</small></span>'
+        + '</button>';
+      landRows += '<tr' + (landActive && parcel.parcelId === selectedLandId ? ' class="is-pinned"' : '') + '>'
         + '<td>' + esc(parcel.parcelId) + '</td>'
         + '<td>' + esc(parcel.name) + '</td>'
         + '<td>' + esc(parcel.kind) + '</td>'
@@ -867,10 +1018,19 @@
       landRows = '<tr><td colspan="6">当前未持有地块。</td></tr>';
     }
 
-    return '<section class="panel assets-panel" data-multi-route="assets" aria-labelledby="asset-route-title">'
+    return '<section class="portfolio-section assets-panel" data-multi-route="assets" aria-labelledby="asset-route-title">'
+      + '<header class="portfolio-section-head">'
       + '<span class="panel-kicker">PORTFOLIO · ENGINE MULTI</span>'
       + '<h2 id="asset-route-title">我的资产</h2>'
-      + '<p class="hint">所有资产市值、抵押能力与净资产均按当前游戏市价实时派生。</p>'
+      + '<p class="hint">所有资产市值、抵押能力与净资产均按当前游戏市价实时派生；点选左右持有列表可在中间查看器查看。</p>'
+      + '</header>'
+      + '<div class="portfolio-layout">'
+      + '<aside class="terminal-panel portfolio-panel portfolio-side" aria-label="股票持有状态">'
+      + '<div class="portfolio-side-head"><div><span class="panel-kicker">STOCK HOLDINGS</span><h3>股票持有</h3></div>'
+      + '<span class="panel-tag">' + heldStockCount + ' 只</span></div>'
+      + '<div class="portfolio-side-list">' + (stockRail || '<p class="portfolio-empty">当前无股票持仓。</p>') + '</div>'
+      + '</aside>'
+      + '<div class="terminal-panel portfolio-panel portfolio-center">'
       + '<div class="stat-grid">'
       + stat('净资产（万元）', esc(O.formatNumber(account.equity)), '', account.equity <= 0 ? 'is-negative' : '')
       + stat('现金（万元）', esc(O.formatNumber(account.cash)), '现金永不为负')
@@ -878,6 +1038,9 @@
       + stat('地产市值（万元）', esc(O.formatNumber(account.landValue)))
       + stat('总债务（万元）', esc(O.formatNumber(account.debt)), '未付利息 ' + esc(O.formatNumber(account.unpaidInterest)) + ' 万')
       + stat('三池可借合计（万元）', esc(O.formatNumber(account.availableBorrow)))
+      + '</div>'
+      + '<div class="portfolio-viewer-slot" aria-label="持仓查看器">'
+      + (landActive ? renderPinnedLand(selectedLand) : renderPinnedStock(selectedStock))
       + '</div>'
       + '<h3>股票持仓</h3>'
       + '<table class="holdings-table">'
@@ -887,6 +1050,13 @@
       + '<table class="holdings-table">'
       + '<thead><tr><th>编号</th><th>名称</th><th>类型</th><th class="numeric">成本(万)</th><th class="numeric">市价(万)</th><th class="numeric">浮盈(万)</th></tr></thead>'
       + '<tbody>' + landRows + '</tbody></table>'
+      + '</div>'
+      + '<aside class="terminal-panel portfolio-panel portfolio-side" aria-label="地产持有状态">'
+      + '<div class="portfolio-side-head"><div><span class="panel-kicker">LAND HOLDINGS</span><h3>地产持有</h3></div>'
+      + '<span class="panel-tag">' + heldLandCount + ' 块</span></div>'
+      + '<div class="portfolio-side-list">' + (landRail || '<p class="portfolio-empty">当前未持有地块。</p>') + '</div>'
+      + '</aside>'
+      + '</div>'
       + '<div class="route-actions">'
       + '<button type="button" class="primary" data-tab="stocks">前往股票交易</button>'
       + '<button type="button" data-tab="land">前往地产交易</button>'
@@ -1356,71 +1526,80 @@
       + '</div>';
   }
 
-  function renderMultiLoans(state) {
+  function renderMultiLoans(state, ui) {
     var view = window.EngineMulti.getView(state);
+    var account = G.overviewSource.getAccount(state);
     var stockPool = view.pools.stock;
     var landPool = view.pools.land;
     var unsecured = view.pools.unsecured;
 
-    var productRows = '';
     var loanOptions = '';
     for (var i = 0; i < view.products.length; i++) {
       var prod = view.products[i];
-      var rateText = prod.annualRateBp == null ? '服务（非贷款）' : pct(prod.annualRateBp) + ' / 年';
-      var shortText = prod.shortBp == null ? '—' : pct(prod.shortBp);
-      productRows += '<tr>'
-        + '<td>' + esc(prod.id) + '</td>'
-        + '<td>' + esc(prod.name) + '</td>'
-        + '<td>' + esc(prod.type === 'service' ? '出售服务' : poolLabel(prod.collateral === 'none' ? 'unsecured' : prod.collateral)) + '</td>'
-        + '<td class="numeric">' + esc(rateText) + '</td>'
-        + '<td class="numeric">' + esc(shortText) + '</td>'
-        + '<td class="numeric">' + (prod.type === 'loan' ? esc(multiWan(prod.availableYen)) : '—') + '</td>'
-        + '</tr>';
       if (prod.type === 'loan') {
         loanOptions += '<option value="' + esc(prod.id) + '">'
           + esc(prod.id + ' · ' + prod.name + '（可借 ' + multiWan(prod.availableYen) + ' 万）') + '</option>';
       }
     }
 
-    var contractRows = '';
+    var contracts = sortedLoanContracts(view);
+    var selectedContract = resolveLoanContract(contracts, ui && ui.loanContractSelected);
+    var selectedContractId = selectedContract ? selectedContract.contractId : '';
+    var shortContractRail = '';
+    var stockContractRail = '';
+    var landContractRail = '';
+    var shortContractCount = 0;
+    var stockContractCount = 0;
+    var landContractCount = 0;
     var repayOptions = '';
-    for (var j = 0; j < view.contracts.length; j++) {
-      var c = view.contracts[j];
+    for (var j = 0; j < contracts.length; j++) {
+      var c = contracts[j];
       var owedYen = c.principalYen + c.unpaidInterestYen;
-      contractRows += '<tr>'
-        + '<td>' + esc(c.contractId) + '</td>'
-        + '<td>' + esc(c.productId + ' · ' + c.productName) + '</td>'
-        + '<td>' + esc(poolLabel(c.poolId)) + '</td>'
-        + '<td>' + (c.isShortTerm ? '短期' : '长期') + '</td>'
-        + '<td class="numeric">' + pct(c.annualRateBp) + '</td>'
-        + '<td class="numeric">第 ' + (c.maturityTurnIndex + 1) + ' 回合</td>'
-        + '<td class="numeric">' + esc(multiWan(c.principalYen)) + '</td>'
-        + '<td class="numeric">' + esc(multiWan(c.unpaidInterestYen)) + '</td>'
-        + '<td>' + esc(contractStatusLabel(c.status)) + '</td>'
-        + '</tr>';
+      var contractCard = renderLoanContractCard(c, c.contractId === selectedContractId);
+      if (c.isShortTerm) {
+        shortContractRail += contractCard;
+        shortContractCount += 1;
+      }
+      if (c.poolId === 'stock') {
+        stockContractRail += contractCard;
+        stockContractCount += 1;
+      } else if (c.poolId === 'land') {
+        landContractRail += contractCard;
+        landContractCount += 1;
+      }
       if (c.status !== 'closed' && owedYen > 0) {
-        repayOptions += '<option value="' + esc(c.contractId) + '">'
+        repayOptions += '<option value="' + esc(c.contractId) + '"'
+          + (c.contractId === selectedContractId ? ' selected' : '') + '>'
           + esc(c.contractId + ' · ' + c.productId + '（应还 ' + multiWan(owedYen) + ' 万）') + '</option>';
       }
     }
-    if (!contractRows) {
-      contractRows = '<tr><td colspan="9">当前暂无贷款合同。</td></tr>';
-    }
 
-    return '<section class="panel loans-panel" data-multi-route="loans" aria-labelledby="loan-route-title">'
+    return '<section class="portfolio-section loans-panel" data-multi-route="loans" aria-labelledby="loan-route-title">'
+      + '<header class="portfolio-section-head">'
       + '<span class="panel-kicker">CREDIT DESK · ENGINE MULTI</span>'
       + '<h2 id="loan-route-title">贷款与抵押池</h2>'
-      + '<p class="hint">股票池与土地池各自独立共享抵押；合同成立后条款冻结，按指定合同先息后本还款。</p>'
+      + '<p class="hint">点选左右合同可固定并填入还款栏位；短期合同在最左栏汇总，合同条款冻结后按指定合同先息后本还款。</p>'
+      + '</header>'
+      + '<div class="portfolio-layout loan-layout">'
+      + '<aside class="terminal-panel portfolio-panel portfolio-side" aria-label="短期贷款合同" data-loan-rail="short">'
+      + '<div class="portfolio-side-head"><div><span class="panel-kicker">SHORT TERM</span><h3>短期贷款</h3></div>'
+      + '<span class="panel-tag">' + shortContractCount + ' 笔</span></div>'
+      + '<div class="portfolio-side-list">' + (shortContractRail || '<p class="portfolio-empty">当前暂无短期贷款。</p>') + '</div>'
+      + '</aside>'
+      + '<aside class="terminal-panel portfolio-panel portfolio-side" aria-label="股票贷款合同" data-loan-rail="stock">'
+      + '<div class="portfolio-side-head"><div><span class="panel-kicker">STOCK LOANS</span><h3>股票贷款合同</h3></div>'
+      + '<span class="panel-tag">' + stockContractCount + ' 笔</span></div>'
+      + '<div class="portfolio-side-list">' + (stockContractRail || '<p class="portfolio-empty">当前暂无股票贷款合同。</p>') + '</div>'
+      + '</aside>'
+      + '<div class="terminal-panel portfolio-panel portfolio-center">'
       + '<div class="stat-grid">'
-      + stat('股票池可借（万元）', esc(multiWan(stockPool.availableYen)), '额度 ' + esc(multiWan(stockPool.capacityYen)) + ' / 债 ' + esc(multiWan(stockPool.debtYen)))
-      + stat('土地池可借（万元）', esc(multiWan(landPool.availableYen)), '额度 ' + esc(multiWan(landPool.capacityYen)) + ' / 债 ' + esc(multiWan(landPool.debtYen)))
-      + stat('无抵押可借（万元）', esc(multiWan(unsecured.availableYen)), 'B-001 独立授信')
-      + stat('当前现金（万元）', esc(multiWan(view.cashYen)), '总债务 ' + esc(multiWan(view.totalDebtYen)) + ' 万')
+      + stat('负债总额（万元）', esc(multiWan(view.totalDebtYen)), '未付利息 ' + esc(multiWan(view.totalUnpaidInterestYen)) + ' 万')
+      + stat('可贷总额（万元）', esc(O.formatNumber(account.availableBorrow)), '股票 / 地产 / 无抵押三池合计')
+      + stat('股票贷款额度（万元）', esc(multiWan(stockPool.availableYen)), '授信 ' + esc(multiWan(stockPool.capacityYen)) + ' / 已借 ' + esc(multiWan(stockPool.debtYen)))
+      + stat('地产贷款额度（万元）', esc(multiWan(landPool.availableYen)), '授信 ' + esc(multiWan(landPool.capacityYen)) + ' / 已借 ' + esc(multiWan(landPool.debtYen)))
+      + stat('无抵押授信额度（万元）', esc(multiWan(unsecured.availableYen)), 'B-001 独立授信')
+      + stat('当前现金（万元）', esc(multiWan(view.cashYen)), '可用现金')
       + '</div>'
-      + '<h3>银行产品</h3>'
-      + '<table class="holdings-table">'
-      + '<thead><tr><th>代码</th><th>产品</th><th>池/类型</th><th class="numeric">年利率</th><th class="numeric">短债占比</th><th class="numeric">当前可借(万)</th></tr></thead>'
-      + '<tbody>' + productRows + '</tbody></table>'
       + '<h3>申请借款与按合同还款</h3>'
       + '<div class="actions-grid"><div class="action-card">'
       + '<div class="field"><label for="loan-product-id">贷款产品</label>'
@@ -1439,10 +1618,16 @@
       + '<button type="button" data-action="repayFull"' + (repayOptions ? '' : ' disabled') + '>全额结清该合同</button>'
       + '</div><p class="hint">仅扣减所选合同（先息后本），绝不改写其余合同条款。</p></div>'
       + '</div></div>'
-      + '<h3>合同台账</h3>'
-      + '<table class="holdings-table">'
-      + '<thead><tr><th>合同号</th><th>产品</th><th>池</th><th>期限</th><th class="numeric">年利率</th><th class="numeric">到期</th><th class="numeric">本金(万)</th><th class="numeric">欠息(万)</th><th>状态</th></tr></thead>'
-      + '<tbody>' + contractRows + '</tbody></table>'
+      + '<div class="portfolio-viewer-slot" aria-label="合同查看器">'
+      + renderLoanContractViewer(selectedContract)
+      + '</div>'
+      + '</div>'
+      + '<aside class="terminal-panel portfolio-panel portfolio-side" aria-label="地产贷款合同" data-loan-rail="land">'
+      + '<div class="portfolio-side-head"><div><span class="panel-kicker">LAND LOANS</span><h3>地产贷款合同</h3></div>'
+      + '<span class="panel-tag">' + landContractCount + ' 笔</span></div>'
+      + '<div class="portfolio-side-list">' + (landContractRail || '<p class="portfolio-empty">当前暂无地产贷款合同。</p>') + '</div>'
+      + '</aside>'
+      + '</div>'
       + '</section>';
   }
 
@@ -1500,13 +1685,15 @@
       if (state.ended) return renderMultiEnded(state, notice);
       if (activeMulti === 'overview') return renderTerminalOverview(state, notice, ui);
       var multiContent = '';
-      if (activeMulti === 'assets') multiContent = renderMultiAssets(state);
+      if (activeMulti === 'assets') multiContent = renderMultiAssets(state, ui);
       else if (activeMulti === 'stocks') multiContent = renderMultiStocks(state, ui);
       else if (activeMulti === 'land') multiContent = renderMultiLand(state, ui);
-      else if (activeMulti === 'loans') multiContent = renderMultiLoans(state);
+      else if (activeMulti === 'loans') multiContent = renderMultiLoans(state, ui);
       else return renderTerminalOverview(state, notice, ui);
+      var narrowPage = activeMulti === 'assets' || activeMulti === 'loans';
       return '<div class="terminal-page">' + renderTopbar(state, activeMulti, true)
-        + '<div class="page-content">' + renderNotice(notice) + multiContent + '</div></div>';
+        + '<div class="page-content' + (narrowPage ? ' page-content-narrow' : '') + '">'
+        + renderNotice(notice) + multiContent + '</div></div>';
     }
 
     if (isEngineV2State(state)) {

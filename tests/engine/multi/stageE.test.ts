@@ -241,6 +241,87 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(loansHtml).not.toContain('借新还息');
   });
 
+  test('asset and loan desks pin selected holdings and split contracts by collateral pool', () => {
+    const { Game, EngineMulti } = sandboxEnv;
+    let state = EngineMulti.createGame(EngineMulti.LEGACY72_SCENARIO);
+    let seq = 0;
+    const step = (cmd: Record<string, unknown>) => {
+      seq += 1;
+      const res = EngineMulti.dispatch(
+        state,
+        { ...cmd, commandId: `stage-e-desk-${seq}`, expectedRevision: state.revision },
+        state.revision,
+      );
+      expect(res.ok, `${cmd.type}: ${res.ok ? '' : res.error.message}`).toBe(true);
+      state = res.state;
+    };
+
+    step({ type: 'BuyAsset', assetId: 'S-001', qty: 3 });
+    step({ type: 'BuyLand', parcelId: 'L-007' });
+    step({ type: 'Borrow', productId: 'B-004', amountYen: 400_000 });
+    step({ type: 'Borrow', productId: 'B-002', amountYen: 500_000 });
+
+    const view = EngineMulti.getView(state);
+    const stockContract = view.contracts.find((c: any) => c.poolId === 'stock');
+    const landContract = view.contracts.find((c: any) => c.poolId === 'land');
+    expect(stockContract).toBeTruthy();
+    expect(landContract).toBeTruthy();
+
+    const ui = Game.overview.defaultUi(state);
+    const stockViewHtml = Game.render.app(state, '', 'assets', {
+      ...ui,
+      assetStockSelected: 'S-001',
+      assetLandSelected: 'L-007',
+      assetViewerKind: 'stock',
+    });
+    expect(stockViewHtml).toContain('page-content page-content-narrow');
+    expect(stockViewHtml).toContain('terminal-panel portfolio-panel portfolio-side');
+    expect(stockViewHtml).toContain('terminal-panel portfolio-panel portfolio-center');
+    expect(stockViewHtml).toContain('data-ui-action="select-asset-stock"');
+    expect(stockViewHtml).toContain('data-ui-action="select-asset-land"');
+    expect(stockViewHtml).toContain('data-asset-pin="stock" data-pin-id="S-001"');
+    expect(stockViewHtml).not.toContain('data-asset-pin="land"');
+    expect(stockViewHtml).toContain('class="is-pinned"');
+
+    const landViewHtml = Game.render.app(state, '', 'assets', {
+      ...ui,
+      assetStockSelected: 'S-001',
+      assetLandSelected: 'L-007',
+      assetViewerKind: 'land',
+    });
+    expect(landViewHtml).toContain('data-asset-pin="land" data-pin-id="L-007"');
+    expect(landViewHtml).not.toContain('data-asset-pin="stock"');
+
+    const loansHtml = Game.render.app(state, '', 'loans', {
+      ...ui,
+      loanContractSelected: landContract.contractId,
+    });
+    expect(loansHtml).toContain('page-content page-content-narrow');
+    expect(loansHtml).toContain('class="portfolio-layout loan-layout"');
+    expect(loansHtml).toContain('data-loan-rail="short"');
+    expect(loansHtml).toContain('data-loan-rail="stock"');
+    expect(loansHtml).toContain('data-loan-rail="land"');
+    expect(loansHtml).toContain(`data-contract-id="${stockContract.contractId}"`);
+    expect(loansHtml).toContain(`data-contract-id="${landContract.contractId}"`);
+    expect(loansHtml).toContain('data-ui-action="select-loan-contract"');
+    expect(loansHtml).not.toContain('UNSECURED LOANS');
+    expect(loansHtml).toContain(`data-loan-viewer data-pin-id="${landContract.contractId}"`);
+    expect(loansHtml).toContain(`<option value="${landContract.contractId}" selected>`);
+    expect(loansHtml.indexOf('申请借款与按合同还款')).toBeLessThan(loansHtml.indexOf('data-loan-viewer'));
+
+    const railIds = (pool: string) => {
+      const rail = loansHtml.match(new RegExp(`data-loan-rail="${pool}"[\\s\\S]*?</aside>`))?.[0] ?? '';
+      return Array.from(rail.matchAll(/data-contract-id="([^"]+)"/g), (m: any) => m[1]);
+    };
+    const sortByMaturity = (list: any[]) => list
+      .slice()
+      .sort((a: any, b: any) => (a.maturityTurnIndex - b.maturityTurnIndex)
+        || (a.contractId < b.contractId ? -1 : a.contractId > b.contractId ? 1 : 0))
+      .map((c: any) => c.contractId);
+    expect(railIds('stock')).toEqual(sortByMaturity(view.contracts.filter((c: any) => c.poolId === 'stock')));
+    expect(railIds('short')).toEqual(sortByMaturity(view.contracts.filter((c: any) => c.isShortTerm)));
+  });
+
   test('executes end-to-end multi-asset gameplay via public dispatch and updates overview & route views', () => {
     const { Game, EngineMulti } = sandboxEnv;
     let state = EngineMulti.createGame(EngineMulti.LEGACY72_SCENARIO);
