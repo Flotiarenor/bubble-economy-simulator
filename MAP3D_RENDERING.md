@@ -22,7 +22,7 @@
 已修改：
 
 - `js/landMap3d.js` 的 `PARCEL_PALETTES`：6 组状态全部重填。屋顶目标色与 CSS 图例/浮标一致：可购买 `#e2a93b`、选中 `#ffdf6b`、已持有 `#2ebd85`；墙面按约 0.87 / 0.76 / 0.61 逐级压暗。完整值见该文件。
-- `js/landMap3d.js` 的 `greyFacetMat`：旧 `['#c9d0d8', '#95a0ad', '#788592', '#5f6a76']` → 新 `['#96a4b2', '#7a8896', '#6b7885', '#596571']`。
+- `js/landMap3d.js` 的 skyline/exact 灰色：`greyFacetMat` 保留给 exact（`#96a4b2 / #7a8896 / #6b7885 / #596571`）；skyline 单独使用更暗的 `skyFacetMat`（`#5c656f / #4b545e / #414a53 / #363e47`），不再与 exact 共用。
 - `js/landMap3d.js` 的底板：`0x0f151e` → `0x111922`。
 - `css/overview.css` 的 `.map-pin-callout.is-selected` 边框和箭头：`#ffe066` → `#ffdf6b`。图例 `.swatch.is-avail/.is-owned/.is-sel` 原本就是 `#e2a93b/#2ebd85/#ffdf6b`，未改。
 - 清屏/背景保持 `#0b0e11`，未改。

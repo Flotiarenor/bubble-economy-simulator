@@ -710,6 +710,15 @@
           } else if (marker.value === 'set-sort') {
             marker.keyAttr = 'data-sort-key';
             marker.keyValue = el.getAttribute('data-sort-key');
+          } else if (marker.value === 'select-asset-stock') {
+            marker.keyAttr = 'data-asset-id';
+            marker.keyValue = el.getAttribute('data-asset-id');
+          } else if (marker.value === 'select-asset-land') {
+            marker.keyAttr = 'data-parcel-id';
+            marker.keyValue = el.getAttribute('data-parcel-id');
+          } else if (marker.value === 'select-loan-contract') {
+            marker.keyAttr = 'data-contract-id';
+            marker.keyValue = el.getAttribute('data-contract-id');
           }
         }
         return marker;
@@ -1179,6 +1188,32 @@
           uiNotice = '';
           renderApp();
           if (G.landMap3d) G.landMap3d.focusParcel(parcelId);
+          return true;
+        }
+        case 'select-asset-stock': {
+          var heldStockId = target.getAttribute('data-asset-id');
+          if (!heldStockId) return true;
+          overviewUi.assetStockSelected = heldStockId;
+          overviewUi.assetViewerKind = 'stock';
+          uiNotice = '';
+          renderApp();
+          return true;
+        }
+        case 'select-asset-land': {
+          var heldParcelId = target.getAttribute('data-parcel-id');
+          if (!heldParcelId) return true;
+          overviewUi.assetLandSelected = heldParcelId;
+          overviewUi.assetViewerKind = 'land';
+          uiNotice = '';
+          renderApp();
+          return true;
+        }
+        case 'select-loan-contract': {
+          var selectedContractId = target.getAttribute('data-contract-id');
+          if (!selectedContractId) return true;
+          overviewUi.loanContractSelected = selectedContractId;
+          uiNotice = '';
+          renderApp();
           return true;
         }
         case 'set-land-district': {
