@@ -5224,3 +5224,169 @@ body.is-land-view {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---------------------------------------------------------------------------
+   JSON save / load dialog
+   --------------------------------------------------------------------------- */
+
+.terminal-save-btn {
+  padding: 4px 9px;
+  border: 1px solid var(--mkt-line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--mkt-text-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.terminal-save-btn:hover {
+  border-color: var(--mkt-yellow);
+  color: var(--mkt-yellow-bright);
+}
+
+.save-backdrop {
+  background: rgba(5, 7, 10, 0.82);
+  backdrop-filter: blur(4px);
+}
+
+.save-modal {
+  width: min(720px, 100%);
+  border-color: rgba(240, 185, 11, 0.55);
+  border-radius: 8px;
+  background: var(--mkt-surface);
+  color: var(--mkt-text);
+}
+
+.save-modal h2 {
+  margin-top: 0;
+  color: var(--mkt-text);
+}
+
+.save-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 14px 0;
+  border-bottom: 1px solid var(--mkt-line);
+}
+
+.save-tab {
+  padding: 7px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--mkt-text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.save-tab.is-active {
+  border-bottom-color: var(--mkt-yellow);
+  color: var(--mkt-text);
+}
+
+.save-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.save-current {
+  margin: 0;
+  color: var(--mkt-text-2);
+  font-size: 12px;
+}
+
+.save-name-field {
+  display: grid;
+  gap: 4px;
+  color: var(--mkt-text-2);
+  font-size: 11px;
+}
+
+.save-name-field input {
+  padding: 7px 9px;
+  border: 1px solid var(--mkt-line);
+  border-radius: 3px;
+  background: var(--mkt-input);
+  color: var(--mkt-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.save-name-field input:focus {
+  border-color: var(--mkt-yellow);
+  outline: none;
+}
+
+.save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.save-hint,
+.save-empty {
+  margin: 0;
+  color: var(--mkt-text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.save-slot-title {
+  margin: 4px 0 0;
+  color: var(--mkt-text-2);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.save-slot-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.save-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--mkt-line);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.save-slot-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.save-slot-main strong {
+  overflow-wrap: anywhere;
+  color: var(--mkt-text);
+  font-size: 13px;
+}
+
+.save-slot-main span,
+.save-slot-main small {
+  color: var(--mkt-text-2);
+  font-size: 11px;
+}
+
+.save-slot-main small {
+  color: var(--mkt-text-3);
+}
+
+.save-slot button {
+  flex: none;
+}
+
+.save-modal .notice {
+  margin: 4px 0 0;
+}

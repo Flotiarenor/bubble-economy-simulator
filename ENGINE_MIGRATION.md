@@ -103,6 +103,7 @@
 - `js/render.js` 与 `js/main.js` 按设计说明页面分工完成 5 个产品页面（总览、资产、股票、地产、贷款）与终局页接入：所有状态修改唯一经 `EngineMulti.dispatch` 执行（`BuyAsset`、`SellAsset`、`BuyLand`、`SellLand`、`ExecuteService(B-003)`、`Borrow`、`Repay`、`MarkNewsRead`、`AdvanceMonth`）。
 - `index.html` 默认入口已切至 `EngineMulti`，彻底停止加载旧原型脚本（`js/balance.js`、`js/assets.js`、`js/state.js`、`js/simulate.js`、`js/actions.js`、`js/marketFixedData.js`、`js/marketData.js`）；旧原型仅保留于归档脚本与 `npm run test:legacy`（93 项）供回归参考。
 - 验收：`tests/engine/multi/stageE.test.ts`（4/4 通过，在零旧脚本沙盒下验证默认入口、5 路由渲染、公开 API 边界与端到端业务流）；`npm run typecheck`、Vitest 55/55、`npm run build`、`npm run test:legacy` 93/93 全部通过。
+- 后续补充（UI 存档）：默认入口顶栏新增“存档”入口与弹窗，通过独立 JSON 文件导出多个档位，并可一次选择多个存档文件后在列表中选择读取；读取统一走 `EngineMulti.deserializeState`，坏档/旧档拒绝。`tests/engine/multi/stageE.test.ts` 新增用例；实测 Vitest 59/59、`npm run typecheck`、`npm run build`、`npm run test:legacy` 93/93 通过。
 
 ### 后置（不阻塞引擎迁移完成）
 真实历史数据/宏观信息页、个股真实历史、日线/分时/秒线投影、完整旧 UI 多资产适配、视觉重做；这些在引擎能力稳定且数据/产品另行决定后接。

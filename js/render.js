@@ -105,6 +105,10 @@
       + '</div>'
       + nav
       + '<div class="terminal-round">'
+      + (engineMulti
+        ? '<button type="button" class="terminal-save-btn" data-ui-action="open-save-dialog"'
+          + ' aria-haspopup="dialog" aria-label="打开存档与读档">存档</button>'
+        : '')
       + '<span class="round-index">第 <strong>' + round + '</strong><i>/ ' + header.turns + '</i></span>'
       + '<span class="round-sep" aria-hidden="true"></span>'
       + '<span class="round-month">' + esc(header.monthLabel) + '</span>'
@@ -1678,6 +1682,74 @@
       + '<div class="settle-row"><button type="button" class="primary" data-action="restart">重新开始</button></div>'
       + '</section></div></div>';
   }
+
+  function formatSavedAt(value) {
+    var date = new Date(value);
+    if (!value || isNaN(date.getTime())) return String(value || '');
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+      + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+  }
+
+  function renderSaveSlot(slot) {
+    var savedAt = slot.savedAt ? formatSavedAt(slot.savedAt) : '';
+    return '<li class="save-slot">'
+      + '<div class="save-slot-main">'
+      + '<strong>' + esc(slot.name) + '</strong>'
+      + '<span>第 ' + slot.round + ' / ' + slot.totalTurns + ' 回合 · ' + esc(slot.monthLabel)
+      + ' · 净资产 ' + esc(multiWan(slot.netWorthYen)) + ' 万元</span>'
+      + (savedAt ? '<small>保存于 ' + esc(savedAt) + '</small>' : '')
+      + '</div>'
+      + '<button type="button" class="primary" data-ui-action="load-save-slot"'
+      + ' data-save-slot-id="' + esc(slot.id) + '"'
+      + ' aria-label="读取存档 ' + esc(slot.name) + '">读取</button>'
+      + '</li>';
+  }
+
+  R.saveDialog = function (state, saveUi) {
+    var header = G.overviewSource.getHeader(state);
+    var account = G.overviewSource.getAccount(state);
+    var tab = saveUi && saveUi.tab === 'load' ? 'load' : 'save';
+    var slots = saveUi && Array.isArray(saveUi.slots) ? saveUi.slots : [];
+    var slotItems = '';
+    for (var i = 0; i < slots.length; i++) slotItems += renderSaveSlot(slots[i]);
+    var slotList = slotItems
+      ? '<ul class="save-slot-list">' + slotItems + '</ul>'
+      : '<p class="save-empty">还没有载入任何档位；可以在“保存”页导出，或在“读取”页选择 JSON 文件。</p>';
+    var tabs = '<div class="save-tabs" role="tablist" aria-label="存档操作">'
+      + '<button type="button" class="save-tab' + (tab === 'save' ? ' is-active' : '')
+      + '" role="tab" aria-selected="' + (tab === 'save' ? 'true' : 'false')
+      + '" data-ui-action="set-save-tab" data-save-tab="save">保存</button>'
+      + '<button type="button" class="save-tab' + (tab === 'load' ? ' is-active' : '')
+      + '" role="tab" aria-selected="' + (tab === 'load' ? 'true' : 'false')
+      + '" data-ui-action="set-save-tab" data-save-tab="load">读取</button>'
+      + '</div>';
+    var savePanel = '<div class="save-panel">'
+      + '<p class="save-current">当前：第 ' + header.round + ' / ' + header.turns + ' 回合 · '
+      + esc(header.monthLabel) + ' · 净资产 ' + esc(O.formatNumber(account.equity)) + ' 万元</p>'
+      + '<label class="save-name-field" for="save-slot-name">存档名称'
+      + '<input id="save-slot-name" data-save-slot-name type="text" maxlength="40" value="'
+      + esc(saveUi && saveUi.slotName ? saveUi.slotName : '')
+      + '" placeholder="例如：贷款前 / 第3回合" autocomplete="off"></label>'
+      + '<div class="save-actions"><button type="button" class="primary" data-ui-action="export-save-file">'
+      + '导出 JSON 存档文件</button></div>'
+      + '<p class="save-hint">每次保存生成一个独立 JSON 文件；关闭页面后，用“读取”重新选择该文件即可继续。</p>'
+      + '</div>';
+    var loadPanel = '<div class="save-panel">'
+      + '<div class="save-actions"><button type="button" class="primary" data-ui-action="pick-save-files">'
+      + '选择 JSON 存档文件</button></div>'
+      + '<p class="save-hint">可一次选择多个 JSON 文件，再在下方选择要读取的档位。</p>'
+      + '</div>';
+    return '<div class="modal-backdrop save-backdrop" data-save-dialog-backdrop>'
+      + '<section class="modal save-modal" role="dialog" aria-modal="true" aria-labelledby="save-dialog-title">'
+      + '<h2 id="save-dialog-title">存档与读档</h2>'
+      + tabs
+      + (tab === 'save' ? savePanel : loadPanel)
+      + '<div class="save-panel"><h3 class="save-slot-title">本次会话的档位</h3>' + slotList + '</div>'
+      + (saveUi && saveUi.notice ? '<p class="notice" role="alert">' + esc(saveUi.notice) + '</p>' : '')
+      + '<div class="modal-actions"><button type="button" data-ui-action="close-save-dialog">关闭</button></div>'
+      + '</section></div>';
+  };
 
   R.app = function (state, notice, view, ui) {
     if (isEngineMultiState(state)) {

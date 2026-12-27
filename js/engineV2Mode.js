@@ -127,6 +127,45 @@
     return rt.createGame(scenario);
   }
 
+  var SAVE_FILE_FORMAT = 'bubble-economy-save';
+  var SAVE_FILE_VERSION = 1;
+
+  function encodeSaveFile(state, slotName, savedAt) {
+    var rt = multiRuntime();
+    if (!rt) throw new Error('EngineMulti runtime 未加载');
+    return JSON.stringify({
+      format: SAVE_FILE_FORMAT,
+      version: SAVE_FILE_VERSION,
+      slotName: typeof slotName === 'string' ? slotName : '',
+      savedAt: typeof savedAt === 'string' ? savedAt : new Date().toISOString(),
+      state: JSON.parse(rt.serializeState(state))
+    });
+  }
+
+  function decodeSaveFile(text) {
+    var rt = multiRuntime();
+    if (!rt) throw new Error('EngineMulti runtime 未加载');
+    var parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (_) {
+      throw new Error('不是有效的 JSON 文件');
+    }
+    if (!parsed || typeof parsed !== 'object'
+      || parsed.format !== SAVE_FILE_FORMAT
+      || parsed.version !== SAVE_FILE_VERSION) {
+      throw new Error('不是本游戏的新版存档文件');
+    }
+    if (!parsed.state || typeof parsed.state !== 'object') {
+      throw new Error('存档缺少状态数据');
+    }
+    return {
+      slotName: typeof parsed.slotName === 'string' ? parsed.slotName.trim().slice(0, 40) : '',
+      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
+      state: rt.deserializeState(JSON.stringify(parsed.state))
+    };
+  }
+
   var ERROR_TEXT = {
     GAME_OVER: '本局已结束，不能继续结算或交易。',
     STALE_REVISION: '页面状态已过期，请重试。',
@@ -148,7 +187,8 @@
     ASSET_NOT_LISTED: '该股票尚未挂牌上市，暂不可交易。',
     OVERFLOW: '金额或数量超出引擎安全整数范围。',
     MONEY_LIMIT: '金额超过引擎技术上限。',
-    QUANTITY_LIMIT: '数量超过引擎技术上限。'
+    QUANTITY_LIMIT: '数量超过引擎技术上限。',
+    INVALID_SAVE: '存档文件无效或版本不兼容。'
   };
 
   function formatError(error) {
@@ -174,6 +214,8 @@
     multiRuntime: multiRuntime,
     createInitialState: createInitialState,
     createMultiInitialState: createMultiInitialState,
+    encodeSaveFile: encodeSaveFile,
+    decodeSaveFile: decodeSaveFile,
     formatError: formatError
   };
 })(window.Game = window.Game || {});

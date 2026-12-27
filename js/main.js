@@ -23,6 +23,8 @@
   var uiNotice = '';
   var activeView = 'overview';
   var overviewUi = G.overview.defaultUi(gameState);
+  var saveUi = { open: false, tab: 'save', slots: [], notice: '', slotName: '' };
+  var saveSlotSeq = 0;
   var appRoot = null;
   var chartHost = null;
   var chartInstance = null;
@@ -719,6 +721,12 @@
           } else if (marker.value === 'select-loan-contract') {
             marker.keyAttr = 'data-contract-id';
             marker.keyValue = el.getAttribute('data-contract-id');
+          } else if (marker.value === 'set-save-tab') {
+            marker.keyAttr = 'data-save-tab';
+            marker.keyValue = el.getAttribute('data-save-tab');
+          } else if (marker.value === 'load-save-slot') {
+            marker.keyAttr = 'data-save-slot-id';
+            marker.keyValue = el.getAttribute('data-save-slot-id');
           }
         }
         return marker;
@@ -747,6 +755,9 @@
     try {
       var marker = captureFocus();
       appRoot.innerHTML = G.render.app(gameState, uiNotice, activeView, overviewUi);
+      if (isEngineMulti() && saveUi.open && typeof G.render.saveDialog === 'function') {
+        appRoot.insertAdjacentHTML('beforeend', G.render.saveDialog(gameState, saveUi));
+      }
       var v2State = !!(G.overviewSource && typeof G.overviewSource.isV2State === 'function'
         && G.overviewSource.isV2State(gameState));
       var multiState = !!(G.overviewSource && typeof G.overviewSource.isMultiState === 'function'
@@ -920,6 +931,180 @@
     var wan = readNumber(id);
     if (!Number.isFinite(wan) || wan <= 0) return NaN;
     return Math.round(wan * 10000);
+  }
+
+  function nextSaveSlotId() {
+    saveSlotSeq += 1;
+    return 'save-slot-' + saveSlotSeq;
+  }
+
+  function saveErrorMessage(error) {
+    if (error && error.code && G.engineV2Mode && typeof G.engineV2Mode.formatError === 'function') {
+      return G.engineV2Mode.formatError(error);
+    }
+    return error && error.message ? error.message : String(error);
+  }
+
+  function closeSaveDialog() {
+    saveUi.open = false;
+    saveUi.notice = '';
+    renderApp();
+    var trigger = appRoot && appRoot.querySelector('[data-ui-action="open-save-dialog"]');
+    if (trigger) trigger.focus();
+  }
+
+  function focusSaveDialog() {
+    if (!appRoot) return;
+    var target = saveUi.tab === 'load'
+      ? appRoot.querySelector('[data-ui-action="pick-save-files"]')
+      : appRoot.querySelector('#save-slot-name');
+    if (target) target.focus();
+  }
+
+  function saveSlotFromText(rt, text, fallbackName) {
+    var decoded = G.engineV2Mode.decodeSaveFile(text);
+    var view = rt.getView(decoded.state);
+    return {
+      id: nextSaveSlotId(),
+      name: decoded.slotName || fallbackName || '未命名存档',
+      savedAt: decoded.savedAt,
+      round: Math.min(view.turnIndex + 1, view.totalTurns),
+      totalTurns: view.totalTurns,
+      monthLabel: view.monthLabel,
+      netWorthYen: view.netWorthYen,
+      scenarioId: view.scenarioId,
+      text: text
+    };
+  }
+
+  function saveFileName(slotName, view) {
+    var safe = String(slotName || 'save')
+      .replace(/[\x00-\x1f\\/:*?"<>|]+/g, '-')
+      .trim()
+      .slice(0, 30) || 'save';
+    var round = Math.min(view.turnIndex + 1, view.totalTurns);
+    return 'bubble-save-r' + round + '-' + view.monthLabel + '-' + safe + '.json';
+  }
+
+  function downloadTextFile(fileName, text) {
+    var blob = new Blob([text], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+  }
+
+  function exportSaveToFile() {
+    var rt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+    if (!rt) {
+      saveUi.notice = '多资产引擎未加载，无法存档。';
+      renderApp();
+      return;
+    }
+    try {
+      var view = rt.getView(gameState);
+      var round = Math.min(view.turnIndex + 1, view.totalTurns);
+      var slotName = (saveUi.slotName || '').trim().slice(0, 40) || ('第' + round + '回合 ' + view.monthLabel);
+      var text = G.engineV2Mode.encodeSaveFile(gameState, slotName, new Date().toISOString());
+      downloadTextFile(saveFileName(slotName, view), text);
+      saveUi.slots.push(saveSlotFromText(rt, text, slotName));
+      saveUi.slotName = '';
+      saveUi.notice = '已导出「' + slotName + '」的 JSON 存档文件。';
+    } catch (error) {
+      saveUi.notice = '存档失败：' + saveErrorMessage(error);
+    }
+    renderApp();
+  }
+
+  function importSaveFiles(rt, fileList) {
+    var files = [];
+    for (var i = 0; i < fileList.length; i++) files.push(fileList[i]);
+    if (!files.length) return;
+    Promise.all(files.map(function (file) {
+      return file.text().then(function (text) {
+        try {
+          return { ok: true, slot: saveSlotFromText(rt, text, file.name) };
+        } catch (error) {
+          return { ok: false, message: file.name + '：' + saveErrorMessage(error) };
+        }
+      }, function () {
+        return { ok: false, message: file.name + '：读取失败' };
+      });
+    })).then(function (results) {
+      var errors = [];
+      var added = 0;
+      for (var j = 0; j < results.length; j++) {
+        if (results[j].ok) {
+          saveUi.slots.push(results[j].slot);
+          added += 1;
+        } else {
+          errors.push(results[j].message);
+        }
+      }
+      if (added > 0) {
+        saveUi.notice = '已载入 ' + added + ' 个存档文件' + (errors.length ? '；' + errors.join('；') : '。');
+      } else {
+        saveUi.notice = '读取失败：' + errors.join('；');
+      }
+      saveUi.tab = 'load';
+      renderApp();
+    });
+  }
+
+  function pickSaveFiles() {
+    var rt = G.engineV2Mode ? G.engineV2Mode.multiRuntime() : null;
+    if (!rt) {
+      saveUi.notice = '多资产引擎未加载，无法读档。';
+      renderApp();
+      return;
+    }
+    if (typeof document === 'undefined') return;
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.multiple = true;
+    input.addEventListener('change', function () {
+      importSaveFiles(rt, input.files);
+    });
+    input.click();
+  }
+
+  function loadSaveSlot(slotId) {
+    var slot = null;
+    for (var i = 0; i < saveUi.slots.length; i++) {
+      if (saveUi.slots[i].id === slotId) {
+        slot = saveUi.slots[i];
+        break;
+      }
+    }
+    if (!slot) {
+      saveUi.notice = '未找到该存档位。';
+      renderApp();
+      return;
+    }
+    if (typeof window.confirm === 'function'
+      && !window.confirm('读取「' + slot.name + '」会覆盖当前进度，继续？')) {
+      return;
+    }
+    try {
+      var decoded = G.engineV2Mode.decodeSaveFile(slot.text);
+      gameState = decoded.state;
+      overviewUi = G.overview.defaultUi(gameState);
+      activeView = 'overview';
+      uiNotice = '';
+      saveUi.open = false;
+      saveUi.notice = '';
+      renderApp();
+      var trigger = appRoot && appRoot.querySelector('[data-ui-action="open-save-dialog"]');
+      if (trigger) trigger.focus();
+    } catch (error) {
+      saveUi.notice = '读档失败：' + saveErrorMessage(error);
+      renderApp();
+    }
   }
 
   function handleMultiAction(action) {
@@ -1129,6 +1314,10 @@
   function onAppInput(event) {
     var target = event.target;
     if (!target || !target.matches || !appRoot || !appRoot.contains(target)) return;
+    if (target.matches('[data-save-slot-name]')) {
+      saveUi.slotName = target.value;
+      return;
+    }
     if (target.matches('[data-asset-search]')) {
       overviewUi.query = target.value;
       refreshAssetList();
@@ -1155,6 +1344,30 @@
     if (!uiAction) return false;
     try {
       switch (uiAction) {
+        case 'open-save-dialog':
+          if (!isEngineMulti()) return true;
+          saveUi.open = true;
+          saveUi.notice = '';
+          renderApp();
+          focusSaveDialog();
+          return true;
+        case 'close-save-dialog':
+          closeSaveDialog();
+          return true;
+        case 'set-save-tab':
+          saveUi.tab = target.getAttribute('data-save-tab') === 'load' ? 'load' : 'save';
+          saveUi.notice = '';
+          renderApp();
+          return true;
+        case 'export-save-file':
+          exportSaveToFile();
+          return true;
+        case 'pick-save-files':
+          pickSaveFiles();
+          return true;
+        case 'load-save-slot':
+          loadSaveSlot(target.getAttribute('data-save-slot-id'));
+          return true;
         case 'toggle-stock-picker': {
           overviewUi.stockPickerOpen = !overviewUi.stockPickerOpen;
           if (!overviewUi.stockPickerOpen) overviewUi.stockPickerQuery = '';
@@ -1380,6 +1593,11 @@
   }
 
   function onAppClick(event) {
+    if (saveUi.open && event.target && event.target.getAttribute
+      && event.target.getAttribute('data-save-dialog-backdrop') !== null) {
+      closeSaveDialog();
+      return;
+    }
     var target = event.target && event.target.closest
       ? event.target.closest('[data-action],[data-tab],[data-ui-action]')
       : null;
@@ -1419,6 +1637,9 @@
     appRoot.addEventListener('click', onAppClick);
     appRoot.addEventListener('input', onAppInput);
     window.addEventListener('resize', resizeChart);
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && saveUi.open) closeSaveDialog();
+    });
     renderApp();
   }
 
