@@ -136,6 +136,8 @@ class FootprintStream {
   }
 }
 
+// Archetype vertex colors are stored as linear-light RGB bytes: THREE.Color converts the sRGB
+// hex to linear, and the runtime chunk fragment shader converts linear back to sRGB on output.
 const rgb = (hex) => { const c = new THREE.Color(hex); return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]; };
 
 // ===========================================================================
@@ -277,7 +279,7 @@ function buildVectorBase() {
         if (coords && coords.length >= 2) {
           segs.push(coords);
           // Crisp seawall / pier shoreline stroke
-          addRibbonCoords(coords, 3.8, -55, '#3b82a6');
+          addRibbonCoords(coords, 3.8, -55, '#2e6c80');
         }
       }
     }
@@ -310,14 +312,14 @@ function buildVectorBase() {
       const isClosed = pk(pts[0]) === pk(pts[pts.length - 1]);
       if (isClosed) {
         // Reclaimed islands & piers (Odaiba, Haneda, Daikoku, Higashi-Ogishima, etc.) painted in land color above sea
-        addTriangulatedRing(projectRing(pts), [], -85, '#0f151e');
+        addTriangulatedRing(projectRing(pts), [], -85, '#111922');
         islands++;
       } else if (pts.length >= 10) {
         // Open mainland coastline (SW Yokohama -> NE Tokyo Bay): close flush along exact SE sandbox border
         const seaRing = pts.slice();
         const first = pts[0], last = pts[pts.length - 1];
         seaRing.push([MAX_LON + 0.01, last[1]], [MAX_LON + 0.01, MIN_LAT - 0.01], [first[0], MIN_LAT - 0.01]);
-        addTriangulatedRing(projectRing(seaRing), [], -90, '#123652');
+        addTriangulatedRing(projectRing(seaRing), [], -90, '#0b2b3b');
         seaChains++;
       }
     }
@@ -347,7 +349,7 @@ function buildVectorBase() {
       if (!g) return;
 
       // Airports (Haneda, Chofu): aerodrome base (-80), apron (-76), taxiway (-75), runway (-74)
-      if (tg.aeroway === 'aerodrome') { addFlatPolygon(f, -80, '#1c332c'); return; }
+      if (tg.aeroway === 'aerodrome') { addFlatPolygon(f, -80, '#214c39'); return; }
       if (tg.aeroway === 'apron') { addFlatPolygon(f, -76, '#2b3645'); return; }
       if (tg.aeroway === 'taxiway') {
         if (g.type === 'Polygon' || g.type === 'MultiPolygon') addFlatPolygon(f, -75, '#394657');
@@ -369,15 +371,15 @@ function buildVectorBase() {
       if (yardSet.has(tg.landuse)) { addFlatPolygon(f, -80, '#18212c'); return; }
 
       // Ecological green / forests / parks / golf / riverside pitches (order -70; sport pitches -68 above park base)
-      if (leisureSportSet.has(tg.leisure)) { addFlatPolygon(f, -68, tg.leisure === 'golf_course' ? '#264d39' : '#2f5942'); return; }
-      if (leisureParkSet.has(tg.leisure)) { addFlatPolygon(f, -70, '#224a38'); return; }
-      if (naturalWoodSet.has(tg.natural)) { addFlatPolygon(f, -70, '#1c3c2d'); return; }
-      if (naturalGrassSet.has(tg.natural)) { addFlatPolygon(f, -70, '#27503a'); return; }
-      if (naturalShoreSet.has(tg.natural)) { addFlatPolygon(f, -70, '#263f3c'); return; }
-      if (forestSet.has(tg.landuse)) { addFlatPolygon(f, -70, '#1c3c2d'); return; }
-      if (grassSet.has(tg.landuse)) { addFlatPolygon(f, -70, '#254a37'); return; }
-      if (farmSet.has(tg.landuse)) { addFlatPolygon(f, -70, '#2e452d'); return; }
-      if (tg.landuse === 'cemetery') { addFlatPolygon(f, -70, '#223b35'); return; }
+      if (leisureSportSet.has(tg.leisure)) { addFlatPolygon(f, -68, tg.leisure === 'golf_course' ? '#2f6a4f' : '#33705a'); return; }
+      if (leisureParkSet.has(tg.leisure)) { addFlatPolygon(f, -70, '#2c664c'); return; }
+      if (naturalWoodSet.has(tg.natural)) { addFlatPolygon(f, -70, '#214c39'); return; }
+      if (naturalGrassSet.has(tg.natural)) { addFlatPolygon(f, -70, '#387356'); return; }
+      if (naturalShoreSet.has(tg.natural)) { addFlatPolygon(f, -70, '#2f5a4f'); return; }
+      if (forestSet.has(tg.landuse)) { addFlatPolygon(f, -70, '#214c39'); return; }
+      if (grassSet.has(tg.landuse)) { addFlatPolygon(f, -70, '#356e52'); return; }
+      if (farmSet.has(tg.landuse)) { addFlatPolygon(f, -70, '#3a5a3a'); return; }
+      if (tg.landuse === 'cemetery') { addFlatPolygon(f, -70, '#2c4a42'); return; }
     };
 
     for (const region of regions) {
@@ -410,7 +412,7 @@ function buildVectorBase() {
         if (seen.has(key)) continue; seen.add(key);
         const g = f.geometry;
         if (g && (g.type === 'Polygon' || g.type === 'MultiPolygon')) {
-          addFlatPolygon(f, -60, '#17486a');
+          addFlatPolygon(f, -60, '#123f50');
         }
       }
     }
@@ -425,7 +427,7 @@ function buildVectorBase() {
         if (key) { if (seen.has(key)) continue; seen.add(key); }
         const g = f.geometry;
         if (g && (g.type === 'Polygon' || g.type === 'MultiPolygon')) {
-          addFlatPolygon(f, -60, '#17486a');
+          addFlatPolygon(f, -60, '#123f50');
           added++;
         }
       }
@@ -443,7 +445,7 @@ function buildVectorBase() {
         const p = f.properties || {}, key = (p.type || 'way') + '/' + p.id;
         if (seen.has(key)) continue; seen.add(key);
         const ww = (p.tags || {}).waterway;
-        if (widths[ww]) addRibbonLine(f, widths[ww], -50, '#2a7199');
+        if (widths[ww]) addRibbonLine(f, widths[ww], -50, '#2e6c80');
       }
     }
   }
@@ -451,7 +453,7 @@ function buildVectorBase() {
   {
     const seen = new Set();
     const widths = { motorway: 26, trunk: 22, primary: 16, secondary: 12, tertiary: 9, motorway_link: 10, trunk_link: 9, primary_link: 7, secondary_link: 6, tertiary_link: 5 };
-    const colors = { motorway: '#7d8c9d', trunk: '#728293', primary: '#607283', secondary: '#4d5f70', tertiary: '#3d4d5d', motorway_link: '#6f7f90', trunk_link: '#68798a', primary_link: '#566879', secondary_link: '#485a6b', tertiary_link: '#394958' };
+    const colors = { motorway: '#9fadbb', trunk: '#94a2b1', primary: '#8897a7', secondary: '#7b8a9a', tertiary: '#6d7c8b', motorway_link: '#92a1b0', trunk_link: '#8896a6', primary_link: '#7d8c9c', secondary_link: '#728191', tertiary_link: '#63717f' };
     const orders = { tertiary_link: -42, tertiary: -40, secondary_link: -37, secondary: -35, primary_link: -32, primary: -30, trunk_link: -27, trunk: -25, motorway_link: -22, motorway: -20 };
     for (const region of regions) {
       const idx = region.split('_')[1];
@@ -629,10 +631,10 @@ function partIdHash(key, partIndex) {
 
 // 200 archetypes
 const palettes = [
-  { px: rgb('#7b8794'), nx: rgb('#9ba6b3'), pz: rgb('#8995a2'), nz: rgb('#6b7682'), roof: rgb('#cdd4dc') },
-  { px: rgb('#7f858a'), nx: rgb('#9da3a8'), pz: rgb('#8c9298'), nz: rgb('#6d7378'), roof: rgb('#c9c8c2') },
-  { px: rgb('#6f7c86'), nx: rgb('#8e9ca8'), pz: rgb('#7c8995'), nz: rgb('#5f6b76'), roof: rgb('#bfc8d2') },
-  { px: rgb('#8a8178'), nx: rgb('#a89e93'), pz: rgb('#978d83'), nz: rgb('#766e66'), roof: rgb('#d2c8bc') },
+  { px: rgb('#818a94'), nx: rgb('#919ca7'), pz: rgb('#89939d'), nz: rgb('#747d85'), roof: rgb('#a1adb9') },
+  { px: rgb('#84837e'), nx: rgb('#95948e'), pz: rgb('#8c8b86'), nz: rgb('#777672'), roof: rgb('#a5a49e') },
+  { px: rgb('#76828e'), nx: rgb('#8493a0'), pz: rgb('#7d8b97'), nz: rgb('#6a7580'), roof: rgb('#93a3b2') },
+  { px: rgb('#8e8271'), nx: rgb('#a0937f'), pz: rgb('#978b78'), nz: rgb('#807566'), roof: rgb('#b2a38d') },
 ];
 const newMesh = () => ({ p: [], c: [], tris: 0 });
 const tri = (m, ax, ay, az, bx, by, bz, cx, cy, cz, col) => { m.p.push(ax, ay, az, bx, by, bz, cx, cy, cz); m.c.push(...col, ...col, ...col); m.tris++; };
@@ -926,7 +928,7 @@ function buildAll() {
   const instFloat = new FloatBuilder(1 << 25);
   const instMeta = new Uint8Builder(1 << 23);
   const archetypeCounts = new Int32Array(ARCH_BUDGET);
-  const tints = [[1, 1, 1], [0.96, 0.98, 1], [1, 0.97, 0.93], [0.94, 0.98, 0.95], [0.9, 0.92, 0.96], [1, 0.94, 0.9], [0.93, 0.93, 0.9], [0.97, 0.95, 0.99]].map((t) => t.map((v) => Math.round(v * 255)));
+  const tints = [[1, 1, 1], [0.94, 0.96, 0.98], [0.98, 0.95, 0.91], [0.92, 0.96, 0.93], [0.88, 0.90, 0.94], [0.96, 0.91, 0.87], [0.9, 0.9, 0.88], [0.95, 0.93, 0.97]].map((t) => t.map((v) => Math.round(v * 255)));
 
   const seen = new Set();
   let parcelParts = 0, skyParts = 0, exactParts = 0, instParts = 0, instancedBuildings = 0;
