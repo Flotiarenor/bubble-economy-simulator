@@ -371,4 +371,61 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     const loansHtml = Game.render.app(state, '', 'loans', model.ui);
     expect(loansHtml).toContain(firstContract.contractId);
   });
+
+  test('renders the save entry and round-trips the JSON save file format', () => {
+    const { Game, EngineMulti } = sandboxEnv;
+    const state = Game.main.getState();
+    const ui = Game.overview.defaultUi(state);
+    const overviewHtml = Game.render.app(state, '', 'overview', ui);
+    const saveEntry = overviewHtml.indexOf('data-ui-action="open-save-dialog"');
+    expect(saveEntry).toBeGreaterThanOrEqual(0);
+    expect(saveEntry).toBeLessThan(overviewHtml.indexOf('class="round-index"'));
+
+    const saveDialogHtml = Game.render.saveDialog(state, {
+      open: true, tab: 'save', slots: [], notice: '', slotName: '',
+    });
+    expect(saveDialogHtml).toContain('存档与读档');
+    expect(saveDialogHtml).toContain('导出 JSON 存档文件');
+    expect(saveDialogHtml).toContain('data-save-slot-name');
+
+    const savedAt = '2026-01-02T03:04:05.000Z';
+    const text = Game.engineV2Mode.encodeSaveFile(state, '测试档', savedAt);
+    const parsed = JSON.parse(text);
+    expect(parsed.format).toBe('bubble-economy-save');
+    expect(parsed.version).toBe(1);
+    expect(parsed.slotName).toBe('测试档');
+
+    const decoded = Game.engineV2Mode.decodeSaveFile(text);
+    expect(decoded.slotName).toBe('测试档');
+    expect(decoded.savedAt).toBe(savedAt);
+    expect(EngineMulti.serializeState(decoded.state)).toBe(EngineMulti.serializeState(state));
+
+    expect(() => Game.engineV2Mode.decodeSaveFile('not json')).toThrow('不是有效的 JSON 文件');
+    expect(() => Game.engineV2Mode.decodeSaveFile(
+      JSON.stringify({ format: 'other', version: 1 }),
+    )).toThrow();
+
+    const tampered = JSON.parse(text) as any;
+    tampered.state.cashYen = -1;
+    expect(() => Game.engineV2Mode.decodeSaveFile(JSON.stringify(tampered))).toThrow();
+
+    const loadDialogHtml = Game.render.saveDialog(state, {
+      open: true,
+      tab: 'load',
+      slots: [{
+        id: 'slot-1',
+        name: '测试档',
+        savedAt,
+        round: 1,
+        totalTurns: 72,
+        monthLabel: '1985-01',
+        netWorthYen: 10_000_000,
+      }],
+      notice: '',
+      slotName: '',
+    });
+    expect(loadDialogHtml).toContain('选择 JSON 存档文件');
+    expect(loadDialogHtml).toContain('data-save-slot-id="slot-1"');
+    expect(loadDialogHtml).toContain('测试档');
+  });
 });
