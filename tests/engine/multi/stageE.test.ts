@@ -101,6 +101,9 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
       'settleMonthCloseCredit',
       'refreshAssetMarketAtClose',
       'refreshLandMarketAtClose',
+      'tradeOwnShares',
+      'startLandRevaluation',
+      'applyPendingLandRevaluations',
     ]) {
       expect(EngineMulti[internal], internal).toBeUndefined();
     }
@@ -111,7 +114,7 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(Game.main.getEngineMode()).toBe('multi');
 
     const state = Game.main.getState();
-    expect(state.schemaVersion).toBe(2);
+    expect(state.schemaVersion).toBe(3);
     expect(state.scenarioId).toBe('real-japan72-v1');
     expect(state.turnIndex).toBe(0);
     expect(state.cashYen).toBe(10_000_000);
@@ -177,7 +180,7 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(policyT0.bars[0].close).toBe(6.5);
   });
 
-  test('renders all five product routes (overview, assets, stocks, land, loans) cleanly without legacy ledgers', () => {
+  test('renders all six product routes (overview, assets, stocks, land, loans, valuation) cleanly without legacy ledgers', () => {
     const { Game } = sandboxEnv;
     const state = Game.main.getState();
     const ui = Game.overview.defaultUi(state);
@@ -196,10 +199,16 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     const assetsHtml = Game.render.app(state, '', 'assets', ui);
     expect(assetsHtml).toContain('data-multi-route="assets"');
     expect(assetsHtml).toContain('我的资产');
+    expect(assetsHtml).toContain('我的公司股权');
+    expect(assetsHtml).toContain('data-ui-action="select-asset-own"');
+    expect(assetsHtml).toContain('data-asset-pin="own"');
+    expect(assetsHtml).toContain('自有股权市值');
     expect(assetsHtml).not.toContain('土地账面');
 
     const stocksHtml = Game.render.app(state, '', 'stocks', ui);
     expect(stocksHtml).toContain('data-multi-route="stocks"');
+    expect(stocksHtml).toContain('data-tab="valuation"');
+    expect(stocksHtml.indexOf('data-tab="loans"')).toBeLessThan(stocksHtml.indexOf('data-tab="valuation"'));
     expect(stocksHtml).toContain('bn-stock-topbar');
     expect(stocksHtml).toContain('data-ui-action="toggle-stock-picker"');
     expect(stocksHtml).toContain('data-ui-action="set-stock-subtab"');
@@ -208,6 +217,10 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(stocksHtml).not.toContain('全部已上市标的');
     expect(stocksHtml).toContain('data-action="buyStock"');
     expect(stocksHtml).toContain('id="overview-chart-slot"');
+    expect(stocksHtml).toContain('data-multi-own-company');
+    expect(stocksHtml).toContain('data-action="buyOwnShares"');
+    expect(stocksHtml).toContain('data-action="sellOwnShares"');
+    expect(stocksHtml).toContain('公司公示净资产');
 
     // Dropdown picker renders listed stocks when opened, and Company tab renders overview + shareholders.
     const stocksPickerHtml = Game.render.app(state, '', 'stocks', { ...ui, stockPickerOpen: true });
@@ -229,6 +242,7 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(landHtml).toContain('银座四丁目地王');
     expect(landHtml).toContain('data-action="buyLand"');
     expect(landHtml).not.toContain('公示中');
+    expect(landHtml).not.toContain('data-action="revalueLand"');
 
     const loansHtml = Game.render.app(state, '', 'loans', ui);
     expect(loansHtml).toContain('data-multi-route="loans"');
@@ -238,7 +252,100 @@ describe('Stage E — Multi-asset product UI integration and legacy runtime reti
     expect(loansHtml).toContain('data-action="borrow"');
     expect(loansHtml).toContain('data-action="repay"');
     expect(loansHtml).toContain('data-action="repayFull"');
+    expect(loansHtml).toContain('含自有公司股权');
     expect(loansHtml).not.toContain('借新还息');
+
+    const valuationHtml = Game.render.app(state, '', 'valuation', ui);
+    expect(valuationHtml).toContain('data-multi-route="valuation"');
+    expect(valuationHtml).toContain('地产公示');
+    expect(valuationHtml).toContain('data-valuation-land-rail');
+    expect(valuationHtml).not.toContain('STOCK HOLDINGS');
+    expect(valuationHtml).toContain('当前未持有可重估地块');
+    expect(valuationHtml).not.toContain('公司公示净资产');
+    expect(valuationHtml).not.toContain('当前股价');
+    expect(valuationHtml).not.toContain('股票池可借');
+    expect(valuationHtml).not.toContain('玩家持股');
+    expect(valuationHtml).not.toContain('前往股票交易');
+  });
+
+  test('renders own-company controls and the land public-notice state', () => {
+    const { Game, EngineMulti } = sandboxEnv;
+    let state = EngineMulti.createGame(EngineMulti.LEGACY72_SCENARIO);
+    let seq = 0;
+    const step = (cmd: Record<string, unknown>) => {
+      seq += 1;
+      const res = EngineMulti.dispatch(
+        state,
+        { ...cmd, commandId: `stage-e-own-${seq}`, expectedRevision: state.revision },
+        state.revision,
+      );
+      expect(res.ok, `${cmd.type}: ${res.ok ? '' : res.error.message}`).toBe(true);
+      state = res.state;
+    };
+
+    step({ type: 'BuyLand', parcelId: 'L-007' });
+    let ui = Game.overview.defaultUi(state);
+    const ownedHtml = Game.render.app(state, '', 'land', { ...ui, landSelected: 'L-007' });
+    expect(ownedHtml).toContain('公司公示价值');
+    expect(ownedHtml).toContain('data-action="revalueLand"');
+
+    const stocksHtml = Game.render.app(state, '', 'stocks', ui);
+    expect(stocksHtml).toContain('data-multi-own-company');
+    expect(stocksHtml).toContain('data-action="buyOwnShares"');
+    expect(stocksHtml).toContain('data-action="sellOwnShares"');
+
+    const valuationBefore = Game.render.app(state, '', 'valuation', ui);
+    expect(valuationBefore).toContain('data-ui-action="revalue-land-direct"');
+    expect(valuationBefore).toContain('data-ui-action="select-valuation-land"');
+    expect(valuationBefore).toContain('id="valuation-revalue-parcel"');
+    expect(valuationBefore).toContain('id="valuation-disclose-parcel"');
+    expect(valuationBefore).not.toContain('<th>操作</th>');
+    expect(valuationBefore).toContain('data-valuation-viewer data-pin-id="L-007"');
+    expect(valuationBefore).toContain('L-007');
+    expect(valuationBefore).toContain('已公示');
+    expect(valuationBefore).not.toContain('公司公示净资产');
+    expect(valuationBefore).not.toContain('当前股价');
+
+    step({ type: 'RevalueLand', parcelId: 'L-007' });
+    ui = Game.overview.defaultUi(state);
+    const pendingHtml = Game.render.app(state, '', 'land', { ...ui, landSelected: 'L-007' });
+    expect(pendingHtml).toContain('公示中');
+    expect(pendingHtml).toContain('重估公示中');
+    const valuationPending = Game.render.app(state, '', 'valuation', ui);
+    expect(valuationPending).toContain('公示中');
+    expect(valuationPending).toContain('data-valuation-viewer data-pin-id="L-007"');
+  });
+
+  test('land disclosure forms select one parcel while the sidebar keeps all holdings', () => {
+    const { Game, EngineMulti } = sandboxEnv;
+    let state = EngineMulti.createGame(EngineMulti.LEGACY72_SCENARIO);
+    let seq = 0;
+    const step = (cmd: Record<string, unknown>) => {
+      seq += 1;
+      const res = EngineMulti.dispatch(
+        state,
+        { ...cmd, commandId: `stage-e-disclosure-${seq}`, expectedRevision: state.revision },
+        state.revision,
+      );
+      expect(res.ok, `${cmd.type}: ${res.ok ? '' : res.error.message}`).toBe(true);
+      state = res.state;
+    };
+
+    step({ type: 'BuyLand', parcelId: 'L-006' });
+    step({ type: 'BuyLand', parcelId: 'L-007' });
+    const ui = { ...Game.overview.defaultUi(state), valuationLandSelected: 'L-007' };
+    const html = Game.render.app(state, '', 'valuation', ui);
+
+    const revalueSelect = html.match(/<select id="valuation-revalue-parcel">([\s\S]*?)<\/select>/)?.[1] ?? '';
+    expect(revalueSelect).toContain('value="L-006"');
+    expect(revalueSelect).toContain('value="L-007" selected');
+    expect(html).toContain('data-ui-action="select-valuation-land" data-parcel-id="L-006"');
+    expect(html).toContain('data-ui-action="select-valuation-land" data-parcel-id="L-007"');
+
+    const tableBody = html.match(/<h3>选中地块公示<\/h3>[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
+    expect(tableBody).toContain('L-007');
+    expect(tableBody).not.toContain('L-006');
+    expect(tableBody.match(/<tr/g)).toHaveLength(1);
   });
 
   test('asset and loan desks pin selected holdings and split contracts by collateral pool', () => {

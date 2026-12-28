@@ -60,12 +60,14 @@ describe('Stage B — Land market, shared collateral pools, products and cash-fi
     expect(badBorrow.ok).toBe(false);
     if (!badBorrow.ok) expect(badBorrow.error.code).toBe('NOT_A_LOAN_PRODUCT');
 
-    // Without owning stock or land, stock & land pools have 0 capacity
-    expect(poolCapacityYen(state, 'stock')).toBe(0);
+    // Own-company shares are already eligible for the stock pool; land still has 0 capacity.
+    expect(poolCapacityYen(state, 'stock')).toBeGreaterThan(0);
     expect(poolCapacityYen(state, 'land')).toBe(0);
 
     // Buy stock S-001 and land L-006
+    const stockPoolBeforeBuy = poolCapacityYen(state, 'stock');
     state = run(state, { type: 'BuyAsset', assetId: 'S-001', qty: 100 }).state;
+    expect(poolCapacityYen(state, 'stock')).toBeGreaterThan(stockPoolBeforeBuy);
     state = run(state, { type: 'BuyLand', parcelId: 'L-006' }).state;
 
     const stockCap = poolCapacityYen(state, 'stock');

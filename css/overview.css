@@ -3837,6 +3837,41 @@ button {
   line-height: 1.5;
 }
 
+.own-company-panel {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.own-company-trade {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.own-company-trade .order-input-group {
+  flex: 1 1 180px;
+}
+
+.own-company-actions {
+  display: flex;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.own-company-actions .order-submit-btn {
+  width: auto;
+  padding: 11px 18px;
+  white-space: nowrap;
+}
+
+.own-company-actions .order-submit-btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .stock-pool-card {
   padding: 16px;
   display: flex;
@@ -4766,6 +4801,11 @@ body.is-land-view {
   border-color: var(--mkt-yellow);
 }
 
+.land-service-btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .land-filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -4914,6 +4954,14 @@ body.is-land-view {
 .loan-layout {
   grid-template-columns: 190px 190px minmax(0, 1fr) 190px;
   grid-template-areas: "short stock center land";
+}
+
+.portfolio-layout.valuation-layout {
+  grid-template-columns: minmax(0, 1fr) 218px;
+}
+
+.portfolio-layout.valuation-layout .stat-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .loan-layout .portfolio-center {
@@ -5116,6 +5164,25 @@ body.is-land-view {
   box-shadow: inset 2px 0 0 var(--mkt-yellow);
 }
 
+.table-action-btn {
+  padding: 5px 9px;
+  border: 1px solid var(--mkt-line-strong);
+  border-radius: 5px;
+  background: var(--mkt-card);
+  color: var(--mkt-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.table-action-btn:hover {
+  border-color: var(--mkt-yellow);
+}
+
+.table-action-btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .portfolio-contract {
   display: flex;
   flex-direction: column;
@@ -5206,6 +5273,7 @@ body.is-land-view {
 
 @media (max-width: 960px) {
   .portfolio-layout,
+  .portfolio-layout.valuation-layout,
   .loan-layout {
     grid-template-columns: 1fr;
   }
@@ -5220,7 +5288,8 @@ body.is-land-view {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .portfolio-center .stat-grid {
+  .portfolio-center .stat-grid,
+  .portfolio-layout.valuation-layout .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

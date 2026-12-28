@@ -721,6 +721,9 @@
           } else if (marker.value === 'select-loan-contract') {
             marker.keyAttr = 'data-contract-id';
             marker.keyValue = el.getAttribute('data-contract-id');
+          } else if (marker.value === 'select-valuation-land') {
+            marker.keyAttr = 'data-parcel-id';
+            marker.keyValue = el.getAttribute('data-parcel-id');
           } else if (marker.value === 'set-save-tab') {
             marker.keyAttr = 'data-save-tab';
             marker.keyValue = el.getAttribute('data-save-tab');
@@ -1149,6 +1152,24 @@
           parcelId: readValue('land-sell-id')
         });
         return;
+      case 'revalueLand':
+        dispatchMultiCommand({
+          type: 'RevalueLand',
+          parcelId: readValue('land-revalue-id')
+        });
+        return;
+      case 'buyOwnShares':
+        dispatchMultiCommand({
+          type: 'BuyOwnShares',
+          qty: readNumber('own-share-qty')
+        });
+        return;
+      case 'sellOwnShares':
+        dispatchMultiCommand({
+          type: 'SellOwnShares',
+          qty: readNumber('own-share-qty')
+        });
+        return;
       case 'borrow':
         dispatchMultiCommand({
           type: 'Borrow',
@@ -1339,6 +1360,17 @@
     }
   }
 
+  function onAppChange(event) {
+    var target = event.target;
+    if (!target || !target.matches || !appRoot || !appRoot.contains(target)) return;
+    if (target.matches('#valuation-revalue-parcel, #valuation-disclose-parcel')) {
+      if (!target.value) return;
+      overviewUi.valuationLandSelected = target.value;
+      uiNotice = '';
+      renderApp();
+    }
+  }
+
   function handleUiAction(target) {
     var uiAction = target.getAttribute('data-ui-action');
     if (!uiAction) return false;
@@ -1419,6 +1451,26 @@
           overviewUi.assetViewerKind = 'land';
           uiNotice = '';
           renderApp();
+          return true;
+        }
+        case 'select-asset-own': {
+          overviewUi.assetViewerKind = 'own';
+          uiNotice = '';
+          renderApp();
+          return true;
+        }
+        case 'select-valuation-land': {
+          var valuationParcelId = target.getAttribute('data-parcel-id');
+          if (!valuationParcelId) return true;
+          overviewUi.valuationLandSelected = valuationParcelId;
+          uiNotice = '';
+          renderApp();
+          return true;
+        }
+        case 'revalue-land-direct': {
+          var revalueParcelId = target.getAttribute('data-parcel-id');
+          if (!revalueParcelId) return true;
+          dispatchMultiCommand({ type: 'RevalueLand', parcelId: revalueParcelId });
           return true;
         }
         case 'select-loan-contract': {
@@ -1636,6 +1688,7 @@
     if (!appRoot) return;
     appRoot.addEventListener('click', onAppClick);
     appRoot.addEventListener('input', onAppInput);
+    appRoot.addEventListener('change', onAppChange);
     window.addEventListener('resize', resizeChart);
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && saveUi.open) closeSaveDialog();

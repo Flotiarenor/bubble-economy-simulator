@@ -11,7 +11,8 @@
     { id: 'assets', label: '资产' },
     { id: 'stocks', label: '股票' },
     { id: 'land', label: '地产' },
-    { id: 'loans', label: '贷款' }
+    { id: 'loans', label: '贷款' },
+    { id: 'valuation', label: '地产公示' }
   ];
   var R = {};
 
@@ -84,6 +85,9 @@
     if (interactive !== false) {
       var items = '';
       var navViews = engineV2 ? [{ id: 'overview', label: '总览' }] : VIEWS;
+      if (!engineV2 && !engineMulti) {
+        navViews = VIEWS.filter(function (item) { return item.id !== 'valuation'; });
+      }
       for (var i = 0; i < navViews.length; i++) {
         var on = navViews[i].id === active;
         items += '<button type="button" class="view-tab' + (on ? ' is-active' : '')
@@ -933,6 +937,24 @@
       + '</dl></section>';
   }
 
+  function renderPinnedOwnEquity(company, view) {
+    return '<section class="portfolio-pin" data-asset-pin="own">'
+      + '<div class="portfolio-pin-head"><div><span class="panel-kicker">OWN COMPANY EQUITY</span>'
+      + '<h3>我的公司股权</h3></div><span class="panel-tag">OWN</span></div>'
+      + '<dl class="portfolio-pin-data">'
+      + '<div><dt>当前股价（日元）</dt><dd>' + num(company.sharePriceYen) + '</dd></div>'
+      + '<div><dt>持有股数</dt><dd>' + num(company.playerShares) + '</dd></div>'
+      + '<div><dt>持股比例</dt><dd>' + pct(company.playerStakeBp) + '</dd></div>'
+      + '<div><dt>外部持股</dt><dd>' + num(company.externalShares) + '</dd></div>'
+      + '<div><dt>玩家持股市值（万元）</dt><dd>' + esc(multiWan(company.playerStakeValueYen)) + '</dd></div>'
+      + '<div><dt>公司市值（万元）</dt><dd>' + esc(multiWan(company.marketCapYen)) + '</dd></div>'
+      + '<div><dt>公司公示净资产（万元）</dt><dd>' + esc(multiWan(company.reportedNetWorthYen)) + '</dd></div>'
+      + '<div><dt>股票池可借（含自有股权，万元）</dt><dd>' + esc(multiWan(view.pools.stock.availableYen)) + '</dd></div>'
+      + '</dl>'
+      + '<p class="hint">自有公司股权是玩家对公司的持股：可按股票池规则计入贷款抵押，但不重复计入公司净资产，也不进入股票指数。</p>'
+      + '</section>';
+  }
+
   function renderPinnedLand(parcel) {
     if (!parcel) {
       return '<section class="portfolio-pin" data-asset-pin="land">'
@@ -959,16 +981,44 @@
     var account = G.overviewSource.getAccount(state);
     var selectedStockId = resolveHeldStockKey(view, ui && ui.assetStockSelected);
     var selectedLandId = resolveOwnedLandKey(view, ui && ui.assetLandSelected);
-    var viewerKind = ui && ui.assetViewerKind === 'land' ? 'land' : 'stock';
-    if (viewerKind === 'land' && selectedLandId === null) viewerKind = 'stock';
-    if (viewerKind === 'stock' && selectedStockId === null && selectedLandId !== null) viewerKind = 'land';
+    var hasOwn = !!(view.company && view.company.playerShares > 0);
+    var viewerKind = ui && (ui.assetViewerKind === 'land' || ui.assetViewerKind === 'own')
+      ? ui.assetViewerKind
+      : 'stock';
+    if (viewerKind === 'own' && !hasOwn) {
+      viewerKind = selectedStockId !== null ? 'stock' : (selectedLandId !== null ? 'land' : 'stock');
+    }
+    if (viewerKind === 'land' && selectedLandId === null) {
+      viewerKind = selectedStockId !== null ? 'stock' : (hasOwn ? 'own' : 'stock');
+    }
+    if (viewerKind === 'stock' && selectedStockId === null) {
+      if (selectedLandId !== null) viewerKind = 'land';
+      else if (hasOwn) viewerKind = 'own';
+    }
     var stockActive = viewerKind === 'stock';
+    var ownActive = viewerKind === 'own';
     var landActive = viewerKind === 'land';
     var selectedStock = null;
     var selectedLand = null;
-    var heldStockCount = 0;
+    var heldStockCount = hasOwn ? 1 : 0;
     var stockRows = '';
     var stockRail = '';
+    if (hasOwn) {
+      stockRail += '<button type="button" class="portfolio-pick is-own' + (ownActive ? ' is-selected' : '') + '"'
+        + ' data-ui-action="select-asset-own" aria-pressed="' + (ownActive ? 'true' : 'false') + '">'
+        + '<span class="portfolio-pick-main"><strong>我的公司股权</strong>'
+        + '<small>OWN · ' + num(view.company.playerShares) + ' 股 · ' + pct(view.company.playerStakeBp) + '</small></span>'
+        + '<span class="portfolio-pick-price"><strong>¥' + num(view.company.sharePriceYen) + '</strong><small>现价</small></span>'
+        + '</button>';
+      stockRows += '<tr' + (ownActive ? ' class="is-pinned"' : '') + '>'
+        + '<td>OWN</td>'
+        + '<td>我的公司股权</td>'
+        + '<td class="numeric">' + num(view.company.playerShares) + '</td>'
+        + '<td class="numeric">' + num(view.company.sharePriceYen) + '</td>'
+        + '<td class="numeric">' + esc(multiWan(view.company.playerStakeValueYen)) + '</td>'
+        + '<td class="numeric">—</td>'
+        + '</tr>';
+    }
     for (var i = 0; i < view.positions.length; i++) {
       var pos = view.positions[i];
       if (pos.qty <= 0) continue;
@@ -1026,7 +1076,7 @@
       + '<header class="portfolio-section-head">'
       + '<span class="panel-kicker">PORTFOLIO · ENGINE MULTI</span>'
       + '<h2 id="asset-route-title">我的资产</h2>'
-      + '<p class="hint">所有资产市值、抵押能力与净资产均按当前游戏市价实时派生；点选左右持有列表可在中间查看器查看。</p>'
+      + '<p class="hint">所有资产市值、抵押能力与净资产均按当前游戏市价实时派生；自有公司股权是玩家对公司的持股，可计入股票池抵押，但不重复计入公司净资产。点选左右持有列表可在中间查看器查看。</p>'
       + '</header>'
       + '<div class="portfolio-layout">'
       + '<aside class="terminal-panel portfolio-panel portfolio-side" aria-label="股票持有状态">'
@@ -1038,13 +1088,15 @@
       + '<div class="stat-grid">'
       + stat('净资产（万元）', esc(O.formatNumber(account.equity)), '', account.equity <= 0 ? 'is-negative' : '')
       + stat('现金（万元）', esc(O.formatNumber(account.cash)), '现金永不为负')
-      + stat('股票市值（万元）', esc(O.formatNumber(account.stockValue)))
+      + stat('上市股票市值（万元）', esc(O.formatNumber(account.stockValue)))
+      + stat('自有股权市值（万元）', esc(multiWan(view.company.playerStakeValueYen)), '可计入股票池抵押')
       + stat('地产市值（万元）', esc(O.formatNumber(account.landValue)))
       + stat('总债务（万元）', esc(O.formatNumber(account.debt)), '未付利息 ' + esc(O.formatNumber(account.unpaidInterest)) + ' 万')
-      + stat('三池可借合计（万元）', esc(O.formatNumber(account.availableBorrow)))
+      + stat('三池可借合计（万元）', esc(O.formatNumber(account.availableBorrow)), '股票池含自有股权')
       + '</div>'
       + '<div class="portfolio-viewer-slot" aria-label="持仓查看器">'
-      + (landActive ? renderPinnedLand(selectedLand) : renderPinnedStock(selectedStock))
+      + (landActive ? renderPinnedLand(selectedLand)
+        : (ownActive ? renderPinnedOwnEquity(view.company, view) : renderPinnedStock(selectedStock)))
       + '</div>'
       + '<h3>股票持仓</h3>'
       + '<table class="holdings-table">'
@@ -1064,6 +1116,157 @@
       + '<div class="route-actions">'
       + '<button type="button" class="primary" data-tab="stocks">前往股票交易</button>'
       + '<button type="button" data-tab="land">前往地产交易</button>'
+      + '<button type="button" data-tab="loans">前往贷款台账</button>'
+      + '<button type="button" data-tab="valuation">前往地产公示</button>'
+      + '<button type="button" data-tab="overview">返回总览</button>'
+      + '</div></section>';
+  }
+
+  function renderLandRevaluationButton(parcel) {
+    if (!parcel) return '<button type="button" class="table-action-btn" disabled>重估</button>';
+    var pending = parcel.pendingRevaluationValueYen > 0;
+    return pending
+      ? '<button type="button" class="table-action-btn" disabled>公示中</button>'
+      : '<button type="button" class="table-action-btn" data-ui-action="revalue-land-direct"'
+        + ' data-parcel-id="' + esc(parcel.parcelId) + '">重估</button>';
+  }
+
+  function renderValuationLandViewer(parcel) {
+    if (!parcel) {
+      return '<section class="portfolio-pin" data-valuation-viewer>'
+        + '<span class="panel-kicker">LAND DISCLOSURE</span><h3>地块查看</h3>'
+        + '<p class="hint">当前未持有地块。</p></section>';
+    }
+    var pending = parcel.pendingRevaluationValueYen > 0;
+    var diffYen = parcel.marketValueYen - parcel.reportedValueYen;
+    return '<section class="portfolio-pin" data-valuation-viewer data-pin-id="' + esc(parcel.parcelId) + '">'
+      + '<div class="portfolio-pin-head"><div><span class="panel-kicker">LAND DISCLOSURE</span>'
+      + '<h3>' + esc(parcel.name) + '</h3></div>'
+      + '<span class="panel-tag">' + esc(parcel.parcelId) + '</span></div>'
+      + '<dl class="portfolio-pin-data">'
+      + '<div><dt>真实市价（万元）</dt><dd>' + esc(multiWan(parcel.marketValueYen)) + '</dd></div>'
+      + '<div><dt>公司公示价值（万元）</dt><dd>' + esc(multiWan(parcel.reportedValueYen)) + '</dd></div>'
+      + '<div><dt>差额（万元）</dt><dd class="' + (diffYen >= 0 ? 'is-up' : 'is-down') + '">'
+      + esc(multiWan(diffYen)) + '</dd></div>'
+      + '<div><dt>公示状态</dt><dd>' + (pending ? '公示中' : '已公示') + '</dd></div>'
+      + '<div><dt>待公示价值（万元）</dt><dd>'
+      + (pending ? esc(multiWan(parcel.pendingRevaluationValueYen)) : '—') + '</dd></div>'
+      + '<div><dt>生效回合</dt><dd>'
+      + (pending ? '第 ' + num(parcel.pendingRevaluationEffectiveTurnIndex + 1) + ' 回合' : '—') + '</dd></div>'
+      + '<div><dt>购入成本（万元）</dt><dd>' + esc(multiWan(parcel.costYen)) + '</dd></div>'
+      + '<div><dt>区域</dt><dd>' + esc(parcel.district || '东京圈') + '</dd></div>'
+      + '</dl>'
+      + '</section>';
+  }
+
+  function renderMultiValuation(state, ui) {
+    var view = window.EngineMulti.getView(state);
+    var selectedParcelId = resolveOwnedLandKey(view, ui && ui.valuationLandSelected);
+    var ownedLand = [];
+    var totalMarketYen = 0;
+    var totalReportedYen = 0;
+    var pendingCount = 0;
+    var selectedParcel = null;
+    var sideRail = '';
+    var landOptions = '';
+    var rows = '';
+    for (var i = 0; i < view.land.length; i++) {
+      var parcel = view.land[i];
+      if (!parcel.owned) continue;
+      ownedLand.push(parcel);
+      totalMarketYen += parcel.marketValueYen;
+      totalReportedYen += parcel.reportedValueYen;
+      var pending = parcel.pendingRevaluationValueYen > 0;
+      if (pending) pendingCount += 1;
+      if (parcel.parcelId === selectedParcelId) selectedParcel = parcel;
+      sideRail += '<button type="button" class="portfolio-pick' + (parcel.parcelId === selectedParcelId ? ' is-selected' : '') + '"'
+        + ' data-ui-action="select-valuation-land" data-parcel-id="' + esc(parcel.parcelId) + '"'
+        + ' aria-pressed="' + (parcel.parcelId === selectedParcelId ? 'true' : 'false') + '">'
+        + '<span class="portfolio-pick-main"><strong>' + esc(parcel.name) + '</strong>'
+        + '<small>' + esc(parcel.parcelId) + ' · ' + esc(parcel.kind) + (pending ? ' · 公示中' : '') + '</small></span>'
+        + '<span class="portfolio-pick-price"><strong>' + esc(formatLandWan(parcel.marketValueYen)) + '</strong><small>真实市价</small></span>'
+        + '</button>';
+      landOptions += '<option value="' + esc(parcel.parcelId) + '"'
+        + (parcel.parcelId === selectedParcelId ? ' selected' : '') + '>'
+        + esc(parcel.parcelId + ' · ' + parcel.name + '（' + formatLandWan(parcel.marketValueYen)
+          + (pending ? ' · 公示中' : '') + '）') + '</option>';
+      if (parcel.parcelId !== selectedParcelId) continue;
+      var diffYen = parcel.marketValueYen - parcel.reportedValueYen;
+      var status = pending
+        ? '公示中 · 第 ' + num(parcel.pendingRevaluationEffectiveTurnIndex + 1) + ' 回合生效'
+        : '已公示';
+      rows = '<tr class="is-pinned">'
+        + '<td>' + esc(parcel.parcelId) + '</td>'
+        + '<td>' + esc(parcel.name) + '</td>'
+        + '<td class="numeric">' + esc(formatLandWan(parcel.marketValueYen)) + '</td>'
+        + '<td class="numeric">' + esc(formatLandWan(parcel.reportedValueYen)) + '</td>'
+        + '<td class="numeric ' + (diffYen >= 0 ? 'is-up' : 'is-down') + '">'
+        + esc(formatLandWan(diffYen)) + '</td>'
+        + '<td>' + esc(status) + '</td>'
+        + '</tr>';
+    }
+    if (!rows) {
+      rows = '<tr><td colspan="6">当前未持有可重估地块。</td></tr>';
+    }
+    if (!sideRail) {
+      sideRail = '<p class="portfolio-empty">当前未持有地块。</p>';
+    }
+    if (!landOptions) {
+      landOptions = '<option value="">当前未持有地块</option>';
+    }
+
+    return '<section class="portfolio-section valuation-panel" data-multi-route="valuation" aria-labelledby="valuation-route-title">'
+      + '<header class="portfolio-section-head">'
+      + '<span class="panel-kicker">LAND DISCLOSURE · ENGINE MULTI</span>'
+      + '<h2 id="valuation-route-title">地产公示</h2>'
+      + '<p class="hint">本页只管理持有地块的公示：真实市价用于买卖、抵押和追保；重估在 T 回合锁定地价，T+1 为公示期，T+2 计入公示价值。</p>'
+      + '</header>'
+      + '<div class="portfolio-layout valuation-layout">'
+      + '<div class="terminal-panel portfolio-panel portfolio-center">'
+      + '<div class="stat-grid">'
+      + stat('已持有地块', num(ownedLand.length), '可重估 ' + (ownedLand.length - pendingCount) + ' 块')
+      + stat('地产真实市价合计（万元）', esc(multiWan(totalMarketYen)), '当期参考地价')
+      + stat('地产公示价值合计（万元）', esc(multiWan(totalReportedYen)), '当前公示口径')
+      + stat('待公示地块', num(pendingCount), 'T+1 公示期')
+      + '</div>'
+      + '<h3>重估</h3>'
+      + '<div class="actions-grid"><div class="action-card">'
+      + '<div class="field"><label for="valuation-revalue-parcel">选择地块</label>'
+      + '<div class="field-control">'
+      + '<select id="valuation-revalue-parcel">' + landOptions + '</select>'
+      + renderLandRevaluationButton(selectedParcel)
+      + '</div><p class="hint">重估在 T 回合锁定当前地价，T+1 进入公示期，T+2 生效。</p></div>'
+      + '</div></div>'
+      + '<h3>公示</h3>'
+      + '<div class="actions-grid"><div class="action-card">'
+      + '<div class="field"><label for="valuation-disclose-parcel">选择地块</label>'
+      + '<div class="field-control">'
+      + '<select id="valuation-disclose-parcel">' + landOptions + '</select>'
+      + (selectedParcel
+        ? '<button type="button" class="table-action-btn" data-ui-action="select-valuation-land"'
+          + ' data-parcel-id="' + esc(selectedParcel.parcelId) + '">查看公示</button>'
+        : '<button type="button" class="table-action-btn" disabled>查看公示</button>')
+      + '</div><p class="hint">公示期自动推进；下方查看器和持有地块展示只显示当前选择的地块。</p></div>'
+      + '</div></div>'
+      + '<div class="portfolio-viewer-slot" aria-label="地块查看器">'
+      + renderValuationLandViewer(selectedParcel)
+      + '</div>'
+      + '<h3>选中地块公示</h3>'
+      + '<table class="holdings-table">'
+      + '<thead><tr><th>编号</th><th>名称</th><th class="numeric">真实市价(万)</th><th class="numeric">公示价值(万)</th>'
+      + '<th class="numeric">差额(万)</th><th>公示状态</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table>'
+      + '<p class="order-footnote">重估不改变真实市价和银行抵押：公示价值只用于账面公示。'
+      + '公示期间若卖出地块，待公示取消。</p>'
+      + '</div>'
+      + '<aside class="terminal-panel portfolio-panel portfolio-side" aria-label="地产持有状态" data-valuation-land-rail>'
+      + '<div class="portfolio-side-head"><div><span class="panel-kicker">LAND HOLDINGS</span><h3>地产持有</h3></div>'
+      + '<span class="panel-tag">' + ownedLand.length + ' 块</span></div>'
+      + '<div class="portfolio-side-list">' + sideRail + '</div>'
+      + '</aside>'
+      + '</div>'
+      + '<div class="route-actions">'
+      + '<button type="button" data-tab="land">查看地产详情</button>'
       + '<button type="button" data-tab="loans">前往贷款台账</button>'
       + '<button type="button" data-tab="overview">返回总览</button>'
       + '</div></section>';
@@ -1146,6 +1349,43 @@
       + '<h3>股东总览（主要机构与交叉持股）</h3></div>'
       + '<span class="panel-tag">前五大股东</span></div>'
       + '<div class="shareholder-list">' + shareholdersHtml + '</div>'
+      + '</section>';
+  }
+
+  function renderMultiOwnCompanyPanel(view) {
+    var c = view.company;
+    var locked = view.ended || c.tradedThisTurn;
+    var buyDisabled = locked || c.sharePriceYen <= 0 || c.externalShares <= 0;
+    var sellDisabled = locked || c.sharePriceYen <= 0 || c.playerShares <= 0;
+    var statusText = view.ended
+      ? '本局已结束'
+      : (c.tradedThisTurn ? '本回合已交易，下一回合可继续' : '本回合可买卖一次');
+    return '<section class="terminal-panel own-company-panel" data-multi-own-company>'
+      + '<div class="panel-heading"><div><span class="panel-kicker">MY COMPANY</span>'
+      + '<h3>我的公司股权</h3></div>'
+      + '<span class="panel-tag">总股本固定</span></div>'
+      + '<div class="stock-kpi-grid">'
+      + '<div><span>总股本</span><strong>' + num(c.totalShares) + ' <small>股</small></strong></div>'
+      + '<div><span>玩家 / 外部</span><strong>' + num(c.playerShares) + ' / ' + num(c.externalShares) + ' <small>股</small></strong></div>'
+      + '<div><span>玩家持股比例</span><strong>' + pct(c.playerStakeBp) + '</strong></div>'
+      + '<div><span>公司公示净资产</span><strong>' + esc(multiWan(c.reportedNetWorthYen)) + ' <small>万</small></strong></div>'
+      + '<div><span>当前股价</span><strong>¥' + num(c.sharePriceYen) + ' <small>/股</small></strong></div>'
+      + '<div><span>公司市值</span><strong>' + esc(multiWan(c.marketCapYen)) + ' <small>万</small></strong></div>'
+      + '<div><span>玩家持股市值</span><strong>' + esc(multiWan(c.playerStakeValueYen)) + ' <small>万</small></strong></div>'
+      + '<div><span>交易状态</span><strong>' + esc(statusText) + '</strong></div>'
+      + '</div>'
+      + '<div class="own-company-trade">'
+      + '<div class="order-input-group"><label for="own-share-qty">买卖股数（股）</label>'
+      + '<div class="order-input-box"><input id="own-share-qty" type="number" min="1" step="1" inputmode="numeric"'
+      + ' autocomplete="off" placeholder="输入整股数"><span>股</span></div></div>'
+      + '<div class="own-company-actions">'
+      + '<button type="button" class="order-submit-btn is-buy" data-action="buyOwnShares"'
+      + (buyDisabled ? ' disabled' : '') + '>买入公司股</button>'
+      + '<button type="button" class="order-submit-btn is-sell" data-action="sellOwnShares"'
+      + (sellDisabled ? ' disabled' : '') + '>卖出公司股</button>'
+      + '</div></div>'
+      + '<p class="order-footnote">总股本不变、无最低持股限制，股份只在玩家与外部市场之间转让；卖出所得进入现有资金池，买入从资金池支付。'
+      + '每回合最多交易一次，沿用现有股票买卖佣金/税；股价按“公司公示净资产 / 总股本”实时计算，地产重估要等公示生效后才进入公示净资产。</p>'
       + '</section>';
   }
 
@@ -1323,8 +1563,9 @@
       + '<section class="terminal-panel stock-pool-card">'
       + '<div class="panel-heading"><div><span class="panel-kicker">STOCK COLLATERAL</span><h3>股票抵押池</h3></div></div>'
       + '<dl class="order-summary">'
-      + '<div><dt>股票总市值</dt><dd>' + esc(O.formatNumber(account.stockValue)) + ' 万</dd></div>'
-      + '<div><dt>池授信额度</dt><dd>' + esc(multiWan(stockPool.capacityYen)) + ' 万</dd></div>'
+      + '<div><dt>上市股票市值</dt><dd>' + esc(O.formatNumber(account.stockValue)) + ' 万</dd></div>'
+      + '<div><dt>自有公司股权</dt><dd>' + esc(multiWan(view.company.playerStakeValueYen)) + ' 万</dd></div>'
+      + '<div><dt>池授信额度（含自有）</dt><dd>' + esc(multiWan(stockPool.capacityYen)) + ' 万</dd></div>'
       + '<div><dt>池已借债务</dt><dd>' + esc(multiWan(stockPool.debtYen)) + ' 万</dd></div>'
       + '<div><dt>剩余可借</dt><dd class="is-up">' + esc(multiWan(stockPool.availableYen)) + ' 万</dd></div>'
       + '</dl>'
@@ -1381,6 +1622,7 @@
     return '<div class="stock-desk" data-multi-route="stocks" aria-label="股票交易终端">'
       + topBarHtml
       + subtabsHtml
+      + renderMultiOwnCompanyPanel(view)
       + '<div class="stock-desk-grid">' + leftMainHtml + tradeCardHtml + '</div>'
       + '</div>';
   }
@@ -1475,18 +1717,27 @@
         + '<div><dt>直接卖地净得</dt><dd>' + esc(formatLandWan(selectedParcel.sellQuoteYen)) + '</dd></div>'
         + '<div><dt>预计月租金</dt><dd class="is-up">+' + esc(multiWan(estRentYen)) + ' 万/月</dd></div>'
         + (selectedParcel.owned
-          ? '<div><dt>购入成本 / 浮盈</dt><dd class="' + (selectedParcel.unrealizedPnlYen >= 0 ? 'is-up' : 'is-down') + '">'
+          ? '<div><dt>公司公示价值</dt><dd>' + esc(formatLandWan(selectedParcel.reportedValueYen)) + '</dd></div>'
+            + (selectedParcel.pendingRevaluationValueYen > 0
+              ? '<div><dt>公示中</dt><dd>第 ' + num(selectedParcel.pendingRevaluationEffectiveTurnIndex + 1)
+                + ' 回合生效 · ' + esc(formatLandWan(selectedParcel.pendingRevaluationValueYen)) + '</dd></div>'
+              : '')
+            + '<div><dt>购入成本 / 浮盈</dt><dd class="' + (selectedParcel.unrealizedPnlYen >= 0 ? 'is-up' : 'is-down') + '">'
             + esc(formatLandWan(selectedParcel.costYen)) + ' / ' + esc(multiWan(selectedParcel.unrealizedPnlYen)) + ' 万</dd></div>'
           : '<div><dt>当前可用现金</dt><dd class="' + (canAfford ? 'is-up' : 'is-down') + '">'
             + esc(O.formatNumber(account.cash)) + ' 万元</dd></div>')
         + '</dl>'
         + '<input type="hidden" id="land-buy-id" value="' + esc(selectedParcel.parcelId) + '">'
         + '<input type="hidden" id="land-sell-id" value="' + esc(selectedParcel.parcelId) + '">'
+        + '<input type="hidden" id="land-revalue-id" value="' + esc(selectedParcel.parcelId) + '">'
         + '<div class="land-detail-actions">'
         + (!selectedParcel.owned
           ? '<button type="button" class="order-submit-btn is-buy" data-action="buyLand">整块购入此地块</button>'
           : '<button type="button" class="order-submit-btn is-sell" data-action="sellLand">直接整块出售</button>'
-            + '<button type="button" class="land-service-btn" data-action="sellLandService">经 B-003 银行窗口出售</button>')
+            + '<button type="button" class="land-service-btn" data-action="sellLandService">经 B-003 银行窗口出售</button>'
+            + (selectedParcel.pendingRevaluationValueYen > 0
+              ? '<button type="button" class="land-service-btn" disabled>重估公示中</button>'
+              : '<button type="button" class="land-service-btn" data-action="revalueLand">重估并公示当前地价</button>'))
         + '</div>'
         + '</section>';
     }
@@ -1599,7 +1850,7 @@
       + '<div class="stat-grid">'
       + stat('负债总额（万元）', esc(multiWan(view.totalDebtYen)), '未付利息 ' + esc(multiWan(view.totalUnpaidInterestYen)) + ' 万')
       + stat('可贷总额（万元）', esc(O.formatNumber(account.availableBorrow)), '股票 / 地产 / 无抵押三池合计')
-      + stat('股票贷款额度（万元）', esc(multiWan(stockPool.availableYen)), '授信 ' + esc(multiWan(stockPool.capacityYen)) + ' / 已借 ' + esc(multiWan(stockPool.debtYen)))
+      + stat('股票贷款额度（万元）', esc(multiWan(stockPool.availableYen)), '含自有公司股权 · 授信 ' + esc(multiWan(stockPool.capacityYen)) + ' / 已借 ' + esc(multiWan(stockPool.debtYen)))
       + stat('地产贷款额度（万元）', esc(multiWan(landPool.availableYen)), '授信 ' + esc(multiWan(landPool.capacityYen)) + ' / 已借 ' + esc(multiWan(landPool.debtYen)))
       + stat('无抵押授信额度（万元）', esc(multiWan(unsecured.availableYen)), 'B-001 独立授信')
       + stat('当前现金（万元）', esc(multiWan(view.cashYen)), '可用现金')
@@ -1761,8 +2012,9 @@
       else if (activeMulti === 'stocks') multiContent = renderMultiStocks(state, ui);
       else if (activeMulti === 'land') multiContent = renderMultiLand(state, ui);
       else if (activeMulti === 'loans') multiContent = renderMultiLoans(state, ui);
+      else if (activeMulti === 'valuation') multiContent = renderMultiValuation(state, ui);
       else return renderTerminalOverview(state, notice, ui);
-      var narrowPage = activeMulti === 'assets' || activeMulti === 'loans';
+      var narrowPage = activeMulti === 'assets' || activeMulti === 'loans' || activeMulti === 'valuation';
       return '<div class="terminal-page">' + renderTopbar(state, activeMulti, true)
         + '<div class="page-content' + (narrowPage ? ' page-content-narrow' : '') + '">'
         + renderNotice(notice) + multiContent + '</div></div>';
