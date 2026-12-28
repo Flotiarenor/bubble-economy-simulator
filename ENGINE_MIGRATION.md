@@ -2,7 +2,7 @@
 
 当前分支 `main`。本文件是旧原型经营玩法迁移到新核心的状态台账；每完成一个阶段更新状态，不把旧 bug 写进新引擎，也不把真实历史数据/UI 作为引擎迁移阻塞项。
 
-当前进度：数据口径整理与提交完成（24 只真实日本股票 + 宏观/国债/大宗商品）；Stage A–E 核心迁移、默认入口切换（支持直接双击 `index.html` 离线运行）、首页大宗/外汇/信贷只读行情标签，以及真实 24 股 + `7211` 三菱汽车中途 IPO 上市 + 真实央行贴现率联动借贷的 `REAL_JAPAN72_SCENARIO` 均已完成并默认启用。后续重点转向：新引擎风控细节打磨、地产地图 PNG 底图与简洁浮标 UI、日/分时投影与视觉打磨。
+当前进度：数据口径整理与提交完成（24 只真实日本股票 + 宏观/国债/大宗商品）；Stage A–E 核心迁移、默认入口切换（支持直接双击 `index.html` 离线运行）、首页大宗/外汇/信贷只读行情标签，以及真实 24 股 + `7211` 三菱汽车中途 IPO 上市 + 真实央行贴现率联动借贷的 `REAL_JAPAN72_SCENARIO` 均已完成并默认启用。2026-12-28 又在默认多资产核加入自有公司股权（固定总股本 100,000、初始玩家 80%/外部 20%、个人双向买卖、无 50% 持股底线、无情绪倍数、可计入股票池抵押）和地产重估公示（T 重估、T+1 公示、T+2 入账），状态升到 `schemaVersion 3`；资产页显示自有股权，新增与资产/股票/地产/贷款同级的“地产公示”页面（贷款右侧）。后续重点转向：新引擎风控细节打磨、自有股权/重估循环试玩校准、地产地图 PNG 底图与简洁浮标 UI、日/分时投影与视觉打磨。
 
 ## 1. 已拍板的迁移口径
 
@@ -57,8 +57,11 @@
 | 破产/终局/结果 | **已完成（Stage B/C/D）** | 支持 `HORIZON` / `DEFAULT` / `BANKRUPTCY` |
 | 多资产月报/历史 | **已完成（Stage D）** | 月报含 12 股、8 地块、合同、股息/租金、强平次数、新闻压力与指数；日/分时投影后置 |
 | 确定性 RNG | **已完成（Stage C）** | `src/engine/multi/rng.ts`，仅用于续借审批并记录 `seed/state/drawCount` |
-| 存档/版本/校验 | **已完成（Stage A–D schema v2）** | 不静默导入旧档；严格校验股票、地产、合同、回执/月报/新闻；旧档拒绝 |
+| 存档/版本/校验 | **已完成（当前 schemaVersion 3）** | 不静默导入旧档；严格校验股票、地产、公开股权、公示状态、合同、回执/月报/新闻；v2 旧档明确拒绝 |
 | 默认产品界面接入与旧运行时退役 | **已完成（Stage E）** | `index.html` 默认由 `EngineMulti`（`src/engine/multi`）驱动，已移除所有旧原型引擎脚本；总览/资产/股票/地产/贷款 5 页全部接入只读视图与公开 `dispatch` |
+| 自有公司股权与减持融资 | **已完成** | 固定总股本 100,000，初始玩家 80,000 / 外部 20,000；`BuyOwnShares`/`SellOwnShares` 每回合一次，股价=公司公示净资产/总股本，无情绪倍数、无 50% 持股下限；买卖款走现有资金池，自有股票不计入 NAV/指数，但可按股价计入股票池抵押并参与强平 |
+| 资产页自有股权 / 地产公示页 | **已完成** | 资产页股票持有包含自有公司股权行与详情；新增与资产/股票/地产/贷款同级的“地产公示”页（贷款右侧），作为另类地产管理页展示地块公示/重估，不放股票/公司估值信息 |
+| 地产重估公示 | **已完成** | 真实市价仍按月参考价；新增每块地的公示价值，`RevalueLand` 在 T 锁定地价、T+1 公示、T+2 入账；不设溢价/费用/上限；真实市价、抵押、追保仍按当前价 |
 | 地图 PNG 底图、真实历史、日/分时投影、视觉打磨 | **后置** | 地产地图 UI 计划将 `res/map`（26.9 MB OpenHistoricalMap 原始 OSM XML）离线渲染为轻量 PNG 底图 + 浮标覆盖层；真实数据与日/分时投影后置 |
 
 ### Stage A 实际交付
@@ -104,6 +107,16 @@
 - `index.html` 默认入口已切至 `EngineMulti`，彻底停止加载旧原型脚本（`js/balance.js`、`js/assets.js`、`js/state.js`、`js/simulate.js`、`js/actions.js`、`js/marketFixedData.js`、`js/marketData.js`）；旧原型仅保留于归档脚本与 `npm run test:legacy`（93 项）供回归参考。
 - 验收：`tests/engine/multi/stageE.test.ts`（4/4 通过，在零旧脚本沙盒下验证默认入口、5 路由渲染、公开 API 边界与端到端业务流）；`npm run typecheck`、Vitest 55/55、`npm run build`、`npm run test:legacy` 93/93 全部通过。
 - 后续补充（UI 存档）：默认入口顶栏新增“存档”入口与弹窗，通过独立 JSON 文件导出多个档位，并可一次选择多个存档文件后在列表中选择读取；读取统一走 `EngineMulti.deserializeState`，坏档/旧档拒绝。`tests/engine/multi/stageE.test.ts` 新增用例；实测 Vitest 59/59、`npm run typecheck`、`npm run build`、`npm run test:legacy` 93/93 通过。
+
+### 自有公司股权与地产重估（2026-12-28 完成）
+
+- Scenario 新增 `company.totalShares = 100000`、`company.initialPlayerShares = 80000`（Legacy72 与 RealJapan 相同）；`rulesVersion` 更新为 `own-equity-v1` / `own-equity-real-v1`，`scenarioId` 保持不变。
+- 状态新增 `company.playerShares`、`company.lastOwnShareTradeTurnIndex`，以及每块地的 `reportedValueYen`、`pendingRevaluationValueYen`、`pendingRevaluationEffectiveTurnIndex`；`schemaVersion: 3`，旧 v2 明确拒绝（不静默迁移）。
+- 命令：`BuyOwnShares` / `SellOwnShares`（固定股本、双向、每回合一次、实时股价、沿用现有买卖佣金/税、无控制权下限、买卖款进入/来自同一资金池）；`RevalueLand`（T 锁价→T+1 公示→T+2 入账；卖出/强制卖出取消待公示）。
+- 股价只由公司公示净资产 / 总股本派生；自有股票不计入 NAV/指数，但按股价计入股票池抵押（B-004 可用）；股票池强平时先卖上市股票，现金和上市股票不足时按同一规则强卖自有股权（收强制费）。现有市场净资产、土地抵押、追保继续按当前真实市价；月报/视图新增公司快照，公司股价不落盘为第二价格缓存。
+- 界面：资产页股票持有包含自有公司股权行与查看器；股票页增加“我的公司股权”面板（`data-action="buyOwnShares"`/`sellOwnShares"`）；地产页已持有地块增加公示价值/公示中状态与 `data-action="revalueLand"`；新增“地产公示”页（`data-multi-route="valuation"`，位于贷款右侧）作为另类地产管理页，列出地产持有侧栏、地块公示/重估按钮，不放股票信息；重估按钮走 `data-ui-action="revalue-land-direct"`。所有写入仍经 `EngineMulti.dispatch`。
+- 验证：`npm run typecheck` 通过；Vitest **71/71**；`npm run build` 通过；旧归档 **93/93**；新测试 `tests/engine/multi/ownEquity.test.ts` 10 项（含自有股权股票池抵押与强平），Stage E 扩至 8 项（含自有股权行、地产公示页重估按钮与单选地块展示）。
+- 明确保留的风险：玩家可减持到 0% 仍继续控制公司，减持款进入公司资金池会抬高公司净资产/授信/原终局评分；地价下跌时也可不重估而让股价停留旧公示值。这是本轮按用户要求保留的游戏化简化；若后续要失控/收购后果或强制重估，需另立规则。
 
 ### 后置（不阻塞引擎迁移完成）
 真实历史数据/宏观信息页、个股真实历史、日线/分时/秒线投影、完整旧 UI 多资产适配、视觉重做；这些在引擎能力稳定且数据/产品另行决定后接。

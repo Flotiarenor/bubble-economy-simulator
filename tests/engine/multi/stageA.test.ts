@@ -39,7 +39,7 @@ describe('Stage A — Scenario, 72 turns and multi-stock markets', () => {
     );
     expect(LEGACY72_SCENARIO.assets.map((asset) => asset.name)).toEqual(expectedNames);
     expect(LEGACY72_SCENARIO.assets.reduce((sum, asset) => sum + asset.indexWeightBp, 0)).toBe(10_000);
-    expect(state.schemaVersion).toBe(2);
+    expect(state.schemaVersion).toBe(3);
     expect(state.turnIndex).toBe(0);
     expect(view.markets).toHaveLength(12);
     expect(view.positions).toHaveLength(12);
@@ -284,7 +284,7 @@ describe('Stage A — Scenario, 72 turns and multi-stock markets', () => {
     const saved = serializeState(prefix);
     const restored = deserializeState(saved);
     expect(restored).toEqual(prefix);
-    expect(restored.schemaVersion).toBe(2);
+    expect(restored.schemaVersion).toBe(3);
     let originalContinued = prefix;
     let restoredContinued = restored;
     for (const command of commands.slice(3)) {

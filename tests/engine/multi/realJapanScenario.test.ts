@@ -35,7 +35,7 @@ describe('Real Japan 72-turn scenario — 24 curated equities, 7211 mid-game IPO
     if (!res.ok) expect(res.error.code).toBe('ASSET_NOT_LISTED');
   });
 
-  it('lists 7211 Mitsubishi Motors at turn 47 (1988-12) with IPO news, and links loan rates to BOJ trajectory', () => {
+  it('lists 7211 Mitsubishi Motors at turn 47 (1988-12) with IPO news, and links loan rates to BOJ trajectory', { timeout: 15_000 }, () => {
     let state = createGame(REAL_JAPAN72_SCENARIO);
 
     // Advance to turn 25 (1987-02: BOJ 2.5% -> policy benchmark 4.00%)

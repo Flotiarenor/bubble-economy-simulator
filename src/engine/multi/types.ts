@@ -148,6 +148,11 @@ export interface ScenarioActDefinition {
   lastTurn: number;
 }
 
+export interface MultiCompanyConfig {
+  totalShares: number;
+  initialPlayerShares: number;
+}
+
 export interface MultiStockScenario {
   id: string;
   rulesVersion: string;
@@ -161,6 +166,7 @@ export interface MultiStockScenario {
   news: readonly MultiNewsDefinition[];
   credit: MultiCreditConfig;
   policyByTurn: readonly MigrationMonthPolicy[];
+  company: MultiCompanyConfig;
   initialCashYen: number;
   fees: {
     buyCommissionBp: number;
@@ -184,7 +190,20 @@ export interface MultiPosition {
 export interface MultiLandState {
   owned: boolean;
   costYen: number;
+  /** Current game market value (scenario reference path, refreshed monthly). */
   marketValueYen: number;
+  /** Company-book value used only for the own-company share price. */
+  reportedValueYen: number;
+  /** Locked value waiting out the one-turn public notice; 0 when none. */
+  pendingRevaluationValueYen: number;
+  /** Turn when the pending value becomes reported; -1 when none. */
+  pendingRevaluationEffectiveTurnIndex: number;
+}
+
+export interface MultiCompanyState {
+  playerShares: number;
+  /** -1 when the player has not traded own shares yet. */
+  lastOwnShareTradeTurnIndex: number;
 }
 
 export interface MultiLoanTerms {
@@ -238,6 +257,9 @@ export type MultiCommand =
   | { commandId: string; expectedRevision?: number; type: 'SellAsset'; assetId: string; qty: number }
   | { commandId: string; expectedRevision?: number; type: 'BuyLand'; parcelId: string }
   | { commandId: string; expectedRevision?: number; type: 'SellLand'; parcelId: string }
+  | { commandId: string; expectedRevision?: number; type: 'BuyOwnShares'; qty: number }
+  | { commandId: string; expectedRevision?: number; type: 'SellOwnShares'; qty: number }
+  | { commandId: string; expectedRevision?: number; type: 'RevalueLand'; parcelId: string }
   | { commandId: string; expectedRevision?: number; type: 'Borrow'; productId: string; amountYen: number }
   | { commandId: string; expectedRevision?: number; type: 'Repay'; contractId: string; amountYen: number }
   | { commandId: string; expectedRevision?: number; type: 'ExecuteService'; productId: string; parcelId: string }
@@ -259,6 +281,20 @@ export interface MultiMonthLandSnapshot {
   owned: boolean;
   costYen: number;
   marketValueYen: number;
+  reportedValueYen: number;
+  pendingRevaluationValueYen: number;
+  pendingRevaluationEffectiveTurnIndex: number;
+}
+
+export interface MultiMonthCompanySnapshot {
+  totalShares: number;
+  playerShares: number;
+  externalShares: number;
+  playerStakeBp: number;
+  reportedNetWorthYen: number;
+  sharePriceYen: number;
+  marketCapYen: number;
+  playerStakeValueYen: number;
 }
 
 export interface MultiMonthContractSnapshot {
@@ -279,6 +315,7 @@ export interface MultiMonthReport {
   closingPricesYen: Record<string, number>;
   positions: MultiMonthPositionSnapshot[];
   land: MultiMonthLandSnapshot[];
+  company: MultiMonthCompanySnapshot;
   contracts: MultiMonthContractSnapshot[];
   cashYen: number;
   totalDebtYen: number;
@@ -294,7 +331,7 @@ export interface MultiMonthReport {
 }
 
 export interface MultiGameState {
-  schemaVersion: 2;
+  schemaVersion: 3;
   scenario: MultiStockScenario;
   scenarioId: string;
   rulesVersion: string;
@@ -307,6 +344,7 @@ export interface MultiGameState {
   positions: Record<string, MultiPosition>;
   markets: Record<string, MultiMarketState>;
   land: Record<string, MultiLandState>;
+  company: MultiCompanyState;
   contracts: MultiLoanContract[];
   nextContractNumber: number;
   forcedSaleCount: number;
@@ -360,9 +398,24 @@ export interface MultiLandView {
   owned: boolean;
   costYen: number;
   marketValueYen: number;
+  reportedValueYen: number;
+  pendingRevaluationValueYen: number;
+  pendingRevaluationEffectiveTurnIndex: number;
   referenceValueYen: number;
   sellQuoteYen: number;
   unrealizedPnlYen: number;
+}
+
+export interface MultiCompanyView {
+  totalShares: number;
+  playerShares: number;
+  externalShares: number;
+  playerStakeBp: number;
+  reportedNetWorthYen: number;
+  sharePriceYen: number;
+  marketCapYen: number;
+  playerStakeValueYen: number;
+  tradedThisTurn: boolean;
 }
 
 export interface MultiPoolSummaryView {
@@ -410,7 +463,7 @@ export interface MultiNewsView {
 }
 
 export interface MultiGameView {
-  schemaVersion: 2;
+  schemaVersion: 3;
   scenarioId: string;
   rulesVersion: string;
   revision: number;
@@ -424,6 +477,7 @@ export interface MultiGameView {
   positions: MultiPositionView[];
   markets: MultiMarketView[];
   land: MultiLandView[];
+  company: MultiCompanyView;
   pools: Record<MultiPoolId, MultiPoolSummaryView>;
   products: MultiProductView[];
   contracts: MultiContractView[];

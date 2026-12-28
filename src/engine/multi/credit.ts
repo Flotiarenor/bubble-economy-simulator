@@ -10,7 +10,7 @@ import {
   safeMul,
   safeSub,
 } from '../math';
-import { sellLandParcel, totalOwnedLandMarketValueYen } from './land';
+import { sellLandParcel, totalOwnedLandMarketValueYen, totalOwnedLandReportedValueYen } from './land';
 import { executeAssetOrder } from './market';
 import { drawBp } from './rng';
 import type {
@@ -120,10 +120,38 @@ export function computeNetWorthYen(state: MultiGameState): number {
   return safeSub(assets, liabilities, 'net worth');
 }
 
+/** Company-book net worth used only for the own-company share price. */
+export function computeReportedNetWorthYen(state: MultiGameState): number {
+  const assets = safeAdd(
+    safeAdd(state.cashYen, totalStockMarketValueYen(state), 'cash plus listed stocks'),
+    totalOwnedLandReportedValueYen(state),
+    'cash plus listed stocks plus reported land',
+  );
+  const liabilities = safeAdd(totalDebtYen(state), totalUnpaidInterestYen(state), 'total liabilities');
+  return safeSub(assets, liabilities, 'reported net worth');
+}
+
+export function ownSharePriceYen(state: MultiGameState): number {
+  const equity = Math.max(0, computeReportedNetWorthYen(state));
+  return mulDivFloorUnsigned(equity, 1, state.scenario.company.totalShares, 'own share price');
+}
+
+export function companyMarketCapYen(state: MultiGameState): number {
+  return safeMul(ownSharePriceYen(state), state.scenario.company.totalShares, 'company market cap');
+}
+
+export function playerOwnShareValueYen(state: MultiGameState): number {
+  return safeMul(ownSharePriceYen(state), state.company.playerShares, 'player own share value');
+}
+
 export function poolCollateralValueYen(state: MultiGameState, poolId: MultiPoolId): number {
   const policy = policyForTurn(state, state.turnIndex);
   if (poolId === 'stock') {
-    const gross = totalStockMarketValueYen(state);
+    const gross = safeAdd(
+      totalStockMarketValueYen(state),
+      playerOwnShareValueYen(state),
+      'stock pool gross collateral',
+    );
     return mulDivFloorUnsigned(gross, policy.stockDiscountBp, BP, 'stock collateral value');
   }
   if (poolId === 'land') {
@@ -433,6 +461,65 @@ function highestPriceOwnedStock(state: MultiGameState): string | null {
   return bestId;
 }
 
+function sellOwnSharesForced(
+  state: MultiGameState,
+  closingTurn: number,
+): { qty: number; netCashYen: number; event: MultiEngineEvent } | null {
+  const ownedQty = state.company.playerShares;
+  if (ownedQty <= 0) return null;
+  const priceYen = ownSharePriceYen(state);
+  if (priceYen <= 0) return null;
+  const neededYen = poolNeededCashCureYen(state, 'stock', closingTurn);
+  if (neededYen <= 0) return null;
+  const fees = state.scenario.fees;
+  const extraFeeBp = state.scenario.credit.forcedSaleFeeBp;
+  const totalFeeBp = safeAdd(
+    safeAdd(fees.sellCommissionBp, fees.sellTaxBp, 'own share forced sale fees'),
+    extraFeeBp,
+    'own share forced sale fees',
+  );
+  const feePerShareApprox = mulDivCeilUnsigned(priceYen, totalFeeBp, BP, 'own share forced fee per share');
+  const netPerShareApprox = Math.max(1, priceYen - feePerShareApprox);
+  const qty = Math.min(ownedQty, Math.max(1, Math.ceil(neededYen / netPerShareApprox)));
+  const grossYen = safeMul(qty, priceYen, 'forced own share gross');
+  const commissionYen = mulDivCeilUnsigned(grossYen, fees.sellCommissionBp, BP, 'own share forced commission');
+  const taxYen = mulDivCeilUnsigned(grossYen, fees.sellTaxBp, BP, 'own share forced tax');
+  const forcedFeeYen = mulDivCeilUnsigned(grossYen, extraFeeBp, BP, 'own share forced fee');
+  const charges = safeAdd(safeAdd(commissionYen, taxYen, 'own share forced charges'), forcedFeeYen, 'own share forced charges');
+  const netCashYen = Math.max(0, grossYen - charges);
+  if (netCashYen <= 0) return null;
+  const cashAfter = safeAdd(state.cashYen, netCashYen, 'cash after forced own share sale');
+  if (cashAfter > state.scenario.limits.maxMoneyYen) throw new RuleError('MONEY_LIMIT', 'Cash exceeds technical money limit');
+  const playerBefore = ownedQty;
+  state.cashYen = cashAfter;
+  state.company.playerShares = safeSub(ownedQty, qty, 'player shares after forced sale');
+  const totalShares = state.scenario.company.totalShares;
+  return {
+    qty,
+    netCashYen,
+    event: {
+      type: 'OwnSharesForcedSold',
+      turnIndex: closingTurn,
+      details: {
+        poolId: 'stock',
+        qty,
+        priceYen,
+        grossYen,
+        commissionYen,
+        taxYen,
+        forcedFeeYen,
+        netCashYen,
+        playerSharesBefore: playerBefore,
+        playerSharesAfter: state.company.playerShares,
+        externalSharesAfter: totalShares - state.company.playerShares,
+        playerStakeBp: mulDivFloorUnsigned(state.company.playerShares, BP, totalShares, 'forced player stake'),
+        sharePriceAfterYen: ownSharePriceYen(state),
+        marketCapAfterYen: companyMarketCapYen(state),
+      },
+    },
+  };
+}
+
 function highestValueOwnedLand(state: MultiGameState): string | null {
   let bestId: string | null = null;
   let bestValue = 0;
@@ -649,32 +736,54 @@ export function settleMonthCloseCredit(
       let guard = 0;
       while (poolHasBreachOrDelinquency(state, 'stock', closingTurn) && guard < 100) {
         guard += 1;
+        let sold = false;
         const assetId = highestPriceOwnedStock(state);
-        if (!assetId) break;
-        const ownedQty = state.positions[assetId]!.qty;
-        const bidQty = state.markets[assetId]!.ladder
-          .filter((order) => order.side === 'buy' && order.remainingQty > 0)
-          .reduce((sum, order) => safeAdd(sum, order.remainingQty, 'forced sale bid depth'), 0);
-        const sellQty = Math.min(ownedQty, bidQty);
-        if (sellQty <= 0) break;
-        const trade = executeAssetOrder(state, assetId, 'sell', sellQty, {
-          extraFeeBp: state.scenario.credit.forcedSaleFeeBp,
-          forced: true,
-        });
-        if (trade.filledQty <= 0) break;
-        forcedSalesThisMonth += 1;
-        state.forcedSaleCount += 1;
-        if (trade.event) events.push(trade.event);
-        events.push({
-          type: 'ForcedSaleExecuted',
-          turnIndex: closingTurn,
-          details: {
-            poolId: 'stock',
-            assetId,
-            qty: trade.filledQty,
-            netCashYen: trade.netCashYen,
-          },
-        });
+        if (assetId) {
+          const ownedQty = state.positions[assetId]!.qty;
+          const bidQty = state.markets[assetId]!.ladder
+            .filter((order) => order.side === 'buy' && order.remainingQty > 0)
+            .reduce((sum, order) => safeAdd(sum, order.remainingQty, 'forced sale bid depth'), 0);
+          const sellQty = Math.min(ownedQty, bidQty);
+          if (sellQty > 0) {
+            const trade = executeAssetOrder(state, assetId, 'sell', sellQty, {
+              extraFeeBp: state.scenario.credit.forcedSaleFeeBp,
+              forced: true,
+            });
+            if (trade.filledQty > 0) {
+              sold = true;
+              forcedSalesThisMonth += 1;
+              state.forcedSaleCount += 1;
+              if (trade.event) events.push(trade.event);
+              events.push({
+                type: 'ForcedSaleExecuted',
+                turnIndex: closingTurn,
+                details: {
+                  poolId: 'stock',
+                  assetId,
+                  qty: trade.filledQty,
+                  netCashYen: trade.netCashYen,
+                },
+              });
+            }
+          }
+        }
+        if (!sold) {
+          const ownSale = sellOwnSharesForced(state, closingTurn);
+          if (!ownSale) break;
+          forcedSalesThisMonth += 1;
+          state.forcedSaleCount += 1;
+          events.push(ownSale.event);
+          events.push({
+            type: 'ForcedSaleExecuted',
+            turnIndex: closingTurn,
+            details: {
+              poolId: 'stock',
+              assetId: 'OWN',
+              qty: ownSale.qty,
+              netCashYen: ownSale.netCashYen,
+            },
+          });
+        }
         const needed = poolNeededCashCureYen(state, 'stock', closingTurn);
         liquidateCashAcrossPool(state, 'stock', needed, closingTurn, events);
       }

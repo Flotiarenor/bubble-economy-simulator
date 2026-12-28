@@ -344,7 +344,7 @@
     if (G.engineV2Mode && typeof G.engineV2Mode.isMultiState === 'function') {
       return G.engineV2Mode.isMultiState(state);
     }
-    return !!(state && state.schemaVersion === 2
+    return !!(state && state.schemaVersion === 3
       && typeof state.turnIndex === 'number'
       && typeof state.cashYen === 'number'
       && state.scenario && state.markets && state.positions && state.land

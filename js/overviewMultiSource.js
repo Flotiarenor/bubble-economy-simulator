@@ -51,7 +51,7 @@
 
   function isMultiState(state) {
     return !!(state && typeof state === 'object'
-      && state.schemaVersion === 2
+      && state.schemaVersion === 3
       && typeof state.turnIndex === 'number'
       && typeof state.cashYen === 'number'
       && state.scenario && state.markets && state.positions && state.land

@@ -232,7 +232,7 @@ export function buildLegacy72Scenario(): MultiStockScenario {
   const policyByTurn = Array.from({ length: LEGACY72_TURNS }, (_, turnIndex) => legacyPolicy(turnIndex));
   return {
     id: 'legacy72-stocks-synthetic-v1',
-    rulesVersion: 'stage-d-v1',
+    rulesVersion: 'own-equity-v1',
     title: '旧题材 72 回合 · 12 只股票 / 8 块地产 / 4 银行产品（合成参考世界线）',
     turns: LEGACY72_TURNS,
     calendar: { startYear: 1985, startMonth: 1 },
@@ -249,6 +249,10 @@ export function buildLegacy72Scenario(): MultiStockScenario {
       acquisitionGaugeStart: 6000,
     },
     policyByTurn,
+    company: {
+      totalShares: 100_000,
+      initialPlayerShares: 80_000,
+    },
     initialCashYen: 10_000_000,
     fees: {
       buyCommissionBp: 0,
@@ -353,6 +357,14 @@ export function validateScenario(scenario: MultiStockScenario): void {
   assertInt(scenario.limits.maxOrderQty, 'scenario.limits.maxOrderQty', 1, scenario.limits.maxQuantity);
   if (scenario.initialCashYen > scenario.limits.maxMoneyYen) {
     throw new RuleError('INVALID_SCENARIO', 'initial cash exceeds the technical money limit');
+  }
+  if (!scenario.company || typeof scenario.company !== 'object') {
+    throw new RuleError('INVALID_SCENARIO', 'scenario.company is required');
+  }
+  assertInt(scenario.company.totalShares, 'scenario.company.totalShares', 1, scenario.limits.maxQuantity);
+  assertInt(scenario.company.initialPlayerShares, 'scenario.company.initialPlayerShares', 0, scenario.company.totalShares);
+  if (scenario.company.initialPlayerShares >= scenario.company.totalShares) {
+    throw new RuleError('INVALID_SCENARIO', 'initial external holding must be positive');
   }
   for (const [name, value] of Object.entries(scenario.fees)) {
     assertInt(value, `scenario.fees.${name}`, 0, 10_000);
@@ -640,7 +652,7 @@ export function buildRealJapan72Scenario(): MultiStockScenario {
   const policyByTurn = Array.from({ length: REAL_JAPAN72_TURNS }, (_, turnIndex) => realJapanPolicy(turnIndex));
   return {
     id: 'real-japan72-v1',
-    rulesVersion: 'stage-f-real-v1',
+    rulesVersion: 'own-equity-real-v1',
     title: '日本泡沫实景 72 回合 · 24 只真实东证股票 / 96 块大东京地产 / 真实央行贴现率联动',
     turns: REAL_JAPAN72_TURNS,
     calendar: { startYear: 1985, startMonth: 1 },
@@ -657,6 +669,10 @@ export function buildRealJapan72Scenario(): MultiStockScenario {
       acquisitionGaugeStart: 6000,
     },
     policyByTurn,
+    company: {
+      totalShares: 100_000,
+      initialPlayerShares: 80_000,
+    },
     initialCashYen: 10_000_000,
     fees: {
       buyCommissionBp: 0,

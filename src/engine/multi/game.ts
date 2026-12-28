@@ -12,7 +12,11 @@ import {
 import {
   MULTI_POOL_IDS,
   borrowFromProduct,
+  companyMarketCapYen,
   computeNetWorthYen,
+  computeReportedNetWorthYen,
+  ownSharePriceYen,
+  playerOwnShareValueYen,
   poolAvailableYen,
   poolCapacityYen,
   poolIdForCollateral,
@@ -26,11 +30,20 @@ import {
   totalUnpaidInterestYen,
 } from './credit';
 import {
+  externalOwnShares,
+  ownShareTradedThisTurn,
+  playerStakeBp,
+  tradeOwnShares,
+  totalOwnCompanyShares,
+} from './company';
+import {
+  applyPendingLandRevaluations,
   buyLandParcel,
   currentLandReferenceValue,
   quoteLandSale,
   refreshLandMarketAtClose,
   sellLandParcel,
+  startLandRevaluation,
 } from './land';
 import {
   POOL_IDS,
@@ -65,6 +78,9 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set([
   'SellAsset',
   'BuyLand',
   'SellLand',
+  'BuyOwnShares',
+  'SellOwnShares',
+  'RevalueLand',
   'Borrow',
   'Repay',
   'ExecuteService',
@@ -188,10 +204,13 @@ export function createGame(inputScenario: MultiStockScenario): MultiGameState {
       owned: false,
       costYen: 0,
       marketValueYen: parcel.initialValueYen,
+      reportedValueYen: 0,
+      pendingRevaluationValueYen: 0,
+      pendingRevaluationEffectiveTurnIndex: -1,
     };
   }
   const state: MultiGameState = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     scenario,
     scenarioId: scenario.id,
     rulesVersion: scenario.rulesVersion,
@@ -203,6 +222,10 @@ export function createGame(inputScenario: MultiStockScenario): MultiGameState {
     positions,
     markets,
     land,
+    company: {
+      playerShares: scenario.company.initialPlayerShares,
+      lastOwnShareTradeTurnIndex: -1,
+    },
     contracts: [],
     nextContractNumber: 1,
     forcedSaleCount: 0,
@@ -225,7 +248,11 @@ function fingerprint(command: MultiCommand): string {
       return JSON.stringify({ type: command.type, assetId: command.assetId, qty: command.qty });
     case 'BuyLand':
     case 'SellLand':
+    case 'RevalueLand':
       return JSON.stringify({ type: command.type, parcelId: command.parcelId });
+    case 'BuyOwnShares':
+    case 'SellOwnShares':
+      return JSON.stringify({ type: command.type, qty: command.qty });
     case 'Borrow':
       return JSON.stringify({ type: command.type, productId: command.productId, amountYen: command.amountYen });
     case 'Repay':
@@ -263,9 +290,12 @@ function validateReceiptFingerprint(receipt: Record<string, unknown>, commandTyp
     if (keys.join(',') !== 'assetId,qty,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
     if (typeof parsed.assetId !== 'string' || parsed.assetId.trim() === '') throw new InvariantError(`${label}.commandFingerprint.assetId is invalid`);
     if (!Number.isSafeInteger(parsed.qty) || (parsed.qty as number) <= 0) throw new InvariantError(`${label}.commandFingerprint.qty is invalid`);
-  } else if (commandType === 'BuyLand' || commandType === 'SellLand') {
+  } else if (commandType === 'BuyLand' || commandType === 'SellLand' || commandType === 'RevalueLand') {
     if (keys.join(',') !== 'parcelId,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
     if (typeof parsed.parcelId !== 'string' || parsed.parcelId.trim() === '') throw new InvariantError(`${label}.commandFingerprint.parcelId is invalid`);
+  } else if (commandType === 'BuyOwnShares' || commandType === 'SellOwnShares') {
+    if (keys.join(',') !== 'qty,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
+    if (!Number.isSafeInteger(parsed.qty) || (parsed.qty as number) <= 0) throw new InvariantError(`${label}.commandFingerprint.qty is invalid`);
   } else if (commandType === 'Borrow') {
     if (keys.join(',') !== 'amountYen,productId,type') throw new InvariantError(`${label}.commandFingerprint has unexpected fields`);
   } else if (commandType === 'Repay') {
@@ -285,13 +315,14 @@ function validateStateShape(state: unknown): asserts state is MultiGameState {
   if (!isRecord(state.positions)) throw new InvariantError('state.positions must be an object');
   if (!isRecord(state.markets)) throw new InvariantError('state.markets must be an object');
   if (!isRecord(state.land)) throw new InvariantError('state.land must be an object');
+  if (!isRecord(state.company)) throw new InvariantError('state.company must be an object');
   if (!Array.isArray(state.contracts)) throw new InvariantError('state.contracts must be an array');
   if (!Array.isArray(state.readNewsIds)) throw new InvariantError('state.readNewsIds must be an array');
   if (!isRecord(state.receipts)) throw new InvariantError('state.receipts must be an object');
   if (!isRecord(state.rng)) throw new InvariantError('state.rng must be an object');
   if (!Array.isArray(state.journal)) throw new InvariantError('state.journal must be an array');
   if (!Array.isArray(state.reports)) throw new InvariantError('state.reports must be an array');
-  if (state.schemaVersion !== 2) throw new InvariantError('unsupported multi-asset state schema');
+  if (state.schemaVersion !== 3) throw new InvariantError('unsupported multi-asset state schema');
   if (typeof state.ended !== 'boolean') throw new InvariantError('state.ended must be boolean');
   if (typeof state.endReason !== 'string' || !VALID_END_REASONS.has(state.endReason)) {
     throw new InvariantError('state.endReason is invalid');
@@ -354,6 +385,22 @@ function validatePositionsAndMarkets(state: MultiGameState): void {
   }
 }
 
+function validateCompany(state: MultiGameState): void {
+  assertNonNegativeSafeInteger(state.company.playerShares, 'company.playerShares');
+  if (state.company.playerShares > state.scenario.company.totalShares) {
+    throw new InvariantError('company.playerShares exceeds totalShares');
+  }
+  assertSafeInteger(state.company.lastOwnShareTradeTurnIndex, 'company.lastOwnShareTradeTurnIndex');
+  if (
+    state.company.lastOwnShareTradeTurnIndex !== -1 &&
+    (state.company.lastOwnShareTradeTurnIndex < 0 ||
+      state.company.lastOwnShareTradeTurnIndex >= state.scenario.turns ||
+      state.company.lastOwnShareTradeTurnIndex > state.turnIndex)
+  ) {
+    throw new InvariantError('company.lastOwnShareTradeTurnIndex is invalid');
+  }
+}
+
 function validateLandAndContracts(state: MultiGameState): void {
   const landIds = state.scenario.landParcels.map((parcel) => parcel.id);
   if (Object.keys(state.land).length !== landIds.length) {
@@ -367,6 +414,25 @@ function validateLandAndContracts(state: MultiGameState): void {
     assertSafeInteger(parcel.marketValueYen, `${parcelDef.id}.marketValueYen`);
     if (parcel.marketValueYen <= 0) throw new InvariantError(`${parcelDef.id}.marketValueYen must be positive`);
     if (!parcel.owned && parcel.costYen !== 0) throw new InvariantError(`${parcelDef.id} unowned parcel must have zero cost`);
+    assertNonNegativeSafeInteger(parcel.reportedValueYen, `${parcelDef.id}.reportedValueYen`);
+    if (!parcel.owned && parcel.reportedValueYen !== 0) {
+      throw new InvariantError(`${parcelDef.id} unowned parcel must have zero reported value`);
+    }
+    if (parcel.owned && parcel.reportedValueYen <= 0) {
+      throw new InvariantError(`${parcelDef.id} owned parcel must have a positive reported value`);
+    }
+    assertNonNegativeSafeInteger(parcel.pendingRevaluationValueYen, `${parcelDef.id}.pendingRevaluationValueYen`);
+    assertSafeInteger(parcel.pendingRevaluationEffectiveTurnIndex, `${parcelDef.id}.pendingRevaluationEffectiveTurnIndex`);
+    if (parcel.pendingRevaluationValueYen === 0) {
+      if (parcel.pendingRevaluationEffectiveTurnIndex !== -1) {
+        throw new InvariantError(`${parcelDef.id} pending revaluation fields are inconsistent`);
+      }
+    } else {
+      if (!parcel.owned) throw new InvariantError(`${parcelDef.id} unowned parcel cannot have a pending revaluation`);
+      if (parcel.pendingRevaluationEffectiveTurnIndex <= state.turnIndex) {
+        throw new InvariantError(`${parcelDef.id} pending revaluation should already have been applied`);
+      }
+    }
   }
 
   assertSafeInteger(state.nextContractNumber, 'nextContractNumber');
@@ -416,6 +482,7 @@ function validateLandAndContracts(state: MultiGameState): void {
 function validateReports(state: MultiGameState): void {
   if (state.reports.length !== state.turnIndex) throw new InvariantError('reports length must equal turnIndex');
   const assetIds = new Set(state.scenario.assets.map((asset) => asset.id));
+  const landIds = new Set(state.scenario.landParcels.map((parcel) => parcel.id));
   state.reports.forEach((raw, index) => {
     const label = `reports[${index}]`;
     if (!isRecord(raw)) throw new InvariantError(`${label} must be an object`);
@@ -445,6 +512,53 @@ function validateReports(state: MultiGameState): void {
       assertNonNegativeSafeInteger(position.priceYen, `${pLabel}.priceYen`);
       assertNonNegativeSafeInteger(position.marketValueYen, `${pLabel}.marketValueYen`);
     });
+    if (!Array.isArray(raw.land) || raw.land.length !== state.scenario.landParcels.length) {
+      throw new InvariantError(`${label}.land must contain exactly the scenario parcels`);
+    }
+    raw.land.forEach((landSnapshot, landIndex) => {
+      const lLabel = `${label}.land[${landIndex}]`;
+      if (!isRecord(landSnapshot)) throw new InvariantError(`${lLabel} must be an object`);
+      if (typeof landSnapshot.parcelId !== 'string' || !landIds.has(landSnapshot.parcelId)) {
+        throw new InvariantError(`${lLabel}.parcelId is unknown`);
+      }
+      if (typeof landSnapshot.owned !== 'boolean') throw new InvariantError(`${lLabel}.owned must be boolean`);
+      assertNonNegativeSafeInteger(landSnapshot.costYen, `${lLabel}.costYen`);
+      assertNonNegativeSafeInteger(landSnapshot.marketValueYen, `${lLabel}.marketValueYen`);
+      assertNonNegativeSafeInteger(landSnapshot.reportedValueYen, `${lLabel}.reportedValueYen`);
+      assertNonNegativeSafeInteger(landSnapshot.pendingRevaluationValueYen, `${lLabel}.pendingRevaluationValueYen`);
+      assertSafeInteger(landSnapshot.pendingRevaluationEffectiveTurnIndex, `${lLabel}.pendingRevaluationEffectiveTurnIndex`);
+      if (!landSnapshot.owned && (landSnapshot.reportedValueYen !== 0 || landSnapshot.pendingRevaluationValueYen !== 0)) {
+        throw new InvariantError(`${lLabel} unowned parcel cannot have reported or pending value`);
+      }
+      if (landSnapshot.owned && landSnapshot.reportedValueYen <= 0) {
+        throw new InvariantError(`${lLabel} owned parcel must have a positive reported value`);
+      }
+      if (landSnapshot.pendingRevaluationValueYen === 0) {
+        if (landSnapshot.pendingRevaluationEffectiveTurnIndex !== -1) {
+          throw new InvariantError(`${lLabel} pending revaluation fields are inconsistent`);
+        }
+      } else if (landSnapshot.pendingRevaluationEffectiveTurnIndex <= index) {
+        throw new InvariantError(`${lLabel} pending revaluation should have been applied by this report`);
+      }
+    });
+    if (!isRecord(raw.company)) throw new InvariantError(`${label}.company must be an object`);
+    assertNonNegativeSafeInteger(raw.company.totalShares, `${label}.company.totalShares`);
+    if (raw.company.totalShares !== state.scenario.company.totalShares) {
+      throw new InvariantError(`${label}.company.totalShares does not match the scenario`);
+    }
+    assertNonNegativeSafeInteger(raw.company.playerShares, `${label}.company.playerShares`);
+    assertNonNegativeSafeInteger(raw.company.externalShares, `${label}.company.externalShares`);
+    if (raw.company.playerShares + raw.company.externalShares !== raw.company.totalShares) {
+      throw new InvariantError(`${label}.company share counts must add up to totalShares`);
+    }
+    assertNonNegativeSafeInteger(raw.company.playerStakeBp, `${label}.company.playerStakeBp`);
+    if (raw.company.playerStakeBp !== mulDivFloorUnsigned(raw.company.playerShares, 10_000, raw.company.totalShares, 'report player stake')) {
+      throw new InvariantError(`${label}.company.playerStakeBp is inconsistent`);
+    }
+    assertSafeInteger(raw.company.reportedNetWorthYen, `${label}.company.reportedNetWorthYen`);
+    assertNonNegativeSafeInteger(raw.company.sharePriceYen, `${label}.company.sharePriceYen`);
+    assertNonNegativeSafeInteger(raw.company.marketCapYen, `${label}.company.marketCapYen`);
+    assertNonNegativeSafeInteger(raw.company.playerStakeValueYen, `${label}.company.playerStakeValueYen`);
     assertNonNegativeSafeInteger(raw.cashYen, `${label}.cashYen`);
     assertSafeInteger(raw.netWorthYen, `${label}.netWorthYen`);
     assertNonNegativeSafeInteger(raw.stockIndexPoints, `${label}.stockIndexPoints`);
@@ -497,6 +611,7 @@ export function validateState(state: MultiGameState): void {
   assertNonNegativeSafeInteger(state.cashYen, 'cashYen');
   if (state.cashYen > state.scenario.limits.maxMoneyYen) throw new InvariantError('cash exceeds technical money limit');
   validatePositionsAndMarkets(state);
+  validateCompany(state);
   validateLandAndContracts(state);
   if (!Number.isSafeInteger(state.rng.seed) || state.rng.seed < 0 || state.rng.seed > 0xffffffff) {
     throw new InvariantError('rng.seed is invalid');
@@ -554,6 +669,30 @@ function receiptSummary(events: MultiEngineEvent[], command: MultiCommand, state
         cashYen: state.cashYen,
       };
     }
+    case 'BuyOwnShares':
+    case 'SellOwnShares': {
+      const trade = events.find((event) => event.type === 'OwnSharesTraded');
+      return {
+        side: command.type === 'BuyOwnShares' ? 'buy' : 'sell',
+        qty: command.qty,
+        priceYen: Number(trade?.details.priceYen ?? 0),
+        grossYen: Number(trade?.details.grossYen ?? 0),
+        netCashYen: Number(trade?.details.netCashYen ?? 0),
+        playerShares: state.company.playerShares,
+        externalShares: externalOwnShares(state),
+        sharePriceYen: ownSharePriceYen(state),
+        cashYen: state.cashYen,
+      };
+    }
+    case 'RevalueLand': {
+      const started = events.find((event) => event.type === 'LandRevaluationStarted');
+      return {
+        parcelId: command.parcelId,
+        lockedValueYen: Number(started?.details.lockedValueYen ?? 0),
+        effectiveTurnIndex: Number(started?.details.effectiveTurnIndex ?? -1),
+        reportedValueYen: state.land[command.parcelId]?.reportedValueYen ?? 0,
+      };
+    }
     case 'Borrow': {
       return {
         productId: command.productId,
@@ -605,8 +744,24 @@ function buildReport(
       owned: parcel.owned,
       costYen: parcel.costYen,
       marketValueYen: parcel.marketValueYen,
+      reportedValueYen: parcel.reportedValueYen,
+      pendingRevaluationValueYen: parcel.pendingRevaluationValueYen,
+      pendingRevaluationEffectiveTurnIndex: parcel.pendingRevaluationEffectiveTurnIndex,
     };
   });
+  const sharePriceYen = ownSharePriceYen(state);
+  const totalShares = state.scenario.company.totalShares;
+  const playerShares = state.company.playerShares;
+  const company = {
+    totalShares,
+    playerShares,
+    externalShares: totalShares - playerShares,
+    playerStakeBp: playerStakeBp(state),
+    reportedNetWorthYen: computeReportedNetWorthYen(state),
+    sharePriceYen,
+    marketCapYen: companyMarketCapYen(state),
+    playerStakeValueYen: playerOwnShareValueYen(state),
+  };
   const contracts: MultiMonthContractSnapshot[] = state.contracts.map((contract) => ({
     contractId: contract.terms.contractId,
     productId: contract.terms.productId,
@@ -630,6 +785,7 @@ function buildReport(
     closingPricesYen,
     positions,
     land,
+    company,
     contracts,
     cashYen: state.cashYen,
     totalDebtYen: totalDebtYen(state),
@@ -699,6 +855,16 @@ export function dispatch(state: MultiGameState, command: MultiCommand, expectedR
         events.push(sellLandParcel(draft, command.parcelId).event);
         break;
       }
+      case 'BuyOwnShares':
+      case 'SellOwnShares': {
+        requirePositiveSafeInteger(command.qty, 'qty', 'INVALID_QUANTITY');
+        events.push(tradeOwnShares(draft, command.type === 'BuyOwnShares' ? 'buy' : 'sell', command.qty));
+        break;
+      }
+      case 'RevalueLand': {
+        events.push(startLandRevaluation(draft, command.parcelId));
+        break;
+      }
       case 'ExecuteService': {
         const product = productDefinition(draft, command.productId);
         if (product.type !== 'service' || product.collateral !== 'land') {
@@ -748,8 +914,9 @@ export function dispatch(state: MultiGameState, command: MultiCommand, expectedR
         // 2. Refresh all land parcel market values (no pending appraisal lock).
         events.push(...refreshLandMarketAtClose(draft, closingTurn));
 
-        // 3. Advance turn index and emit IPO events for stocks listing on the new turn.
+        // 3. Advance turn index, apply public-notice revaluations, and emit IPO events.
         draft.turnIndex = closingTurn + 1;
+        events.push(...applyPendingLandRevaluations(draft));
         if (draft.turnIndex < draft.scenario.turns) {
           for (const asset of draft.scenario.assets) {
             if ((asset.ipoTurnIndex ?? 0) === draft.turnIndex && draft.turnIndex > 0) {
@@ -898,11 +1065,25 @@ export function getView(state: MultiGameState): MultiGameView {
       owned: parcel.owned,
       costYen: parcel.costYen,
       marketValueYen: parcel.marketValueYen,
+      reportedValueYen: parcel.reportedValueYen,
+      pendingRevaluationValueYen: parcel.pendingRevaluationValueYen,
+      pendingRevaluationEffectiveTurnIndex: parcel.pendingRevaluationEffectiveTurnIndex,
       referenceValueYen: currentLandReferenceValue(state, parcelDef.id),
       sellQuoteYen: quote.netProceedsYen,
       unrealizedPnlYen: parcel.owned ? parcel.marketValueYen - parcel.costYen : 0,
     };
   });
+  const company = {
+    totalShares: totalOwnCompanyShares(state),
+    playerShares: state.company.playerShares,
+    externalShares: externalOwnShares(state),
+    playerStakeBp: playerStakeBp(state),
+    reportedNetWorthYen: computeReportedNetWorthYen(state),
+    sharePriceYen: ownSharePriceYen(state),
+    marketCapYen: companyMarketCapYen(state),
+    playerStakeValueYen: playerOwnShareValueYen(state),
+    tradedThisTurn: ownShareTradedThisTurn(state),
+  };
   const pools = {
     stock: poolSummary(state, 'stock'),
     land: poolSummary(state, 'land'),
@@ -962,7 +1143,7 @@ export function getView(state: MultiGameState): MultiGameView {
   const unreadNewsCount = news.filter((item) => !item.read).length;
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     scenarioId: state.scenarioId,
     rulesVersion: state.rulesVersion,
     revision: state.revision,
@@ -976,6 +1157,7 @@ export function getView(state: MultiGameState): MultiGameView {
     positions,
     markets,
     land,
+    company,
     pools,
     products,
     contracts,
@@ -1004,7 +1186,7 @@ export function deserializeState(serialized: string): MultiGameState {
   } catch {
     throw new RuleError('INVALID_SAVE', 'Save is not valid JSON');
   }
-  if (!isRecord(parsed) || parsed.schemaVersion !== 2) {
+  if (!isRecord(parsed) || parsed.schemaVersion !== 3) {
     throw new RuleError('INVALID_SAVE', 'Unsupported multi-asset save schema');
   }
   try {

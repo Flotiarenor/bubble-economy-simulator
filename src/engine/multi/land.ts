@@ -79,6 +79,9 @@ export function buyLandParcel(state: MultiGameState, parcelId: string): MultiEng
   state.cashYen = safeSub(state.cashYen, priceYen, 'cash after buying land');
   parcel.owned = true;
   parcel.costYen = priceYen;
+  parcel.reportedValueYen = priceYen;
+  parcel.pendingRevaluationValueYen = 0;
+  parcel.pendingRevaluationEffectiveTurnIndex = -1;
   return {
     type: 'LandPurchased',
     turnIndex: state.turnIndex,
@@ -111,6 +114,9 @@ export function sellLandParcel(
   state.cashYen = cashAfter;
   parcel.owned = false;
   parcel.costYen = 0;
+  parcel.reportedValueYen = 0;
+  parcel.pendingRevaluationValueYen = 0;
+  parcel.pendingRevaluationEffectiveTurnIndex = -1;
   const realizedPnlYen = quote.netProceedsYen - costBefore;
   const event: MultiEngineEvent = {
     type: options.forced ? 'LandForcedSold' : 'LandSold',
@@ -162,4 +168,74 @@ export function totalOwnedLandMarketValueYen(state: MultiGameState): number {
     }
   }
   return total;
+}
+
+export function totalOwnedLandReportedValueYen(state: MultiGameState): number {
+  let total = 0;
+  for (const def of state.scenario.landParcels) {
+    const parcel = state.land[def.id];
+    if (parcel?.owned) {
+      total = safeAdd(total, parcel.reportedValueYen, 'owned land reported value');
+    }
+  }
+  return total;
+}
+
+/**
+ * Lock the current true land price into a public-notice period. The value
+ * becomes the company-book value two turns later (T revalue → T+1 notice →
+ * T+2 effective). The true market price and collateral stay current.
+ */
+export function startLandRevaluation(state: MultiGameState, parcelId: string): MultiEngineEvent {
+  const def = landDefinition(state, parcelId);
+  const parcel = state.land[parcelId];
+  if (!parcel) throw new InvariantError(`missing land state for ${parcelId}`);
+  if (!parcel.owned) throw new RuleError('LAND_NOT_OWNED', `Land parcel ${parcelId} is not owned`);
+  if (parcel.pendingRevaluationEffectiveTurnIndex !== -1) {
+    throw new RuleError('REVALUATION_PENDING', `Land parcel ${parcelId} already has a public notice in progress`);
+  }
+  if (parcel.marketValueYen <= 0) throw new InvariantError(`land parcel ${parcelId} has no positive market value`);
+  parcel.pendingRevaluationValueYen = parcel.marketValueYen;
+  parcel.pendingRevaluationEffectiveTurnIndex = state.turnIndex + 2;
+  return {
+    type: 'LandRevaluationStarted',
+    turnIndex: state.turnIndex,
+    details: {
+      parcelId,
+      name: def.name,
+      lockedValueYen: parcel.marketValueYen,
+      previousReportedValueYen: parcel.reportedValueYen,
+      effectiveTurnIndex: parcel.pendingRevaluationEffectiveTurnIndex,
+    },
+  };
+}
+
+export function applyPendingLandRevaluations(state: MultiGameState): MultiEngineEvent[] {
+  const events: MultiEngineEvent[] = [];
+  for (const def of state.scenario.landParcels) {
+    const parcel = state.land[def.id];
+    if (!parcel || parcel.pendingRevaluationValueYen === 0) continue;
+    if (parcel.pendingRevaluationEffectiveTurnIndex > state.turnIndex) continue;
+    if (!parcel.owned) {
+      parcel.pendingRevaluationValueYen = 0;
+      parcel.pendingRevaluationEffectiveTurnIndex = -1;
+      continue;
+    }
+    const previous = parcel.reportedValueYen;
+    parcel.reportedValueYen = parcel.pendingRevaluationValueYen;
+    parcel.pendingRevaluationValueYen = 0;
+    parcel.pendingRevaluationEffectiveTurnIndex = -1;
+    events.push({
+      type: 'LandRevaluationApplied',
+      turnIndex: state.turnIndex,
+      details: {
+        parcelId: def.id,
+        name: def.name,
+        previousReportedValueYen: previous,
+        reportedValueYen: parcel.reportedValueYen,
+        marketValueYen: parcel.marketValueYen,
+      },
+    });
+  }
+  return events;
 }
